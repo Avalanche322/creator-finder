@@ -625,6 +625,84 @@ def build_rows(store: Store, search: SearchRecord) -> list[CreatorRow]:
     return rows
 
 
+@dataclass(frozen=True)
+class UncheckedRow:
+    """A candidate the search did not get to, with what the found posts say."""
+
+    username: str
+    profile_url: str
+    full_name: str
+    account_country: str  # known when the daily limit came between the country and the profile
+    matched: str
+    place: str
+    posts_found: int
+    likes: int | None  # of the best post found, like the two below
+    comments: int | None
+    views: int | None
+    posted_at: str
+    post_url: str
+    caption: str
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+_CODE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+
+def post_url(pk: str) -> str:
+    """Instagram's short code is the post's id in base 64."""
+    if not pk.isascii() or not pk.isdigit():
+        return ""
+    n, code = int(pk), ""
+    while n:
+        n, digit = divmod(n, 64)
+        code = _CODE[digit] + code
+    return f"https://www.instagram.com/p/{code}/"
+
+
+def build_unchecked(store: Store, search: SearchRecord) -> list[UncheckedRow]:
+    """Candidates whose profile was never requested, in the order the search would take them. Those
+    already known to be based elsewhere are left out: they were checked."""
+    candidates = store.candidates(search.id)
+    pks = [c.pk for c in candidates]
+    asked, abouts = store.asked_profiles(pks), store.abouts(pks)
+    posts, matches = store.found_posts(search.id), store.matches(search.id)
+    if has_area(search):
+        area = geo_search.area(search.params)
+        candidates = [
+            c
+            for c in candidates
+            if not (c.pk in abouts and abouts[c.pk].country and not is_country(abouts[c.pk].country, area))
+        ]
+        located = {pk for pk, found in posts.items() if _in_area(found, area)}
+        candidates = _in_order(candidates, search, posts, located)
+    rows = []
+    for c in candidates:
+        if c.pk in asked:
+            continue
+        found = sorted(posts.get(c.pk, []), key=lambda p: (p.views or 0, p.likes or 0), reverse=True)
+        best = found[0] if found else None
+        rows.append(
+            UncheckedRow(
+                username=c.username,
+                profile_url=f"https://www.instagram.com/{c.username}/",
+                full_name=c.full_name,
+                account_country=abouts[c.pk].country if c.pk in abouts else "",
+                matched=", ".join(shown_match(m) for m in matches.get(c.pk, [])),
+                place=", ".join(dict.fromkeys(p.place_name for p in found if p.place_name)),
+                posts_found=len(found),
+                likes=best.likes if best else None,
+                comments=best.comments if best else None,
+                views=best.views if best else None,
+                posted_at=best.taken_at.date().isoformat() if best and best.taken_at else "",
+                post_url=post_url(best.pk) if best else "",
+                caption=best.caption if best else "",
+            )
+        )
+    return rows
+
+
 def _found_via(kind: str, matched: list[str]) -> str:
     """'tag', 'geo' or 'tag+geo' for a combined search; the search kind otherwise."""
     if kind != "combo":

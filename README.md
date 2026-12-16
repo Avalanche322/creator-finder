@@ -86,6 +86,8 @@ shows the others that were read but scored 0.
 
 - A table with sorting, filters and quick search, filled in while the search runs.
 - CSV of all shown or only selected creators: profile, contacts, country, metrics, where they were found.
+- **Not checked:** authors the search found but did not get to, with links, post metrics and their own CSV,
+  to look through by hand. Likely local ones come first.
 - A history of searches. Opening an old one makes no requests.
 
 ### Several accounts

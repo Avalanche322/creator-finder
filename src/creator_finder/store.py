@@ -349,6 +349,14 @@ class Store:
             ).fetchall()
         return {r["pk"]: Profile.from_dict(json.loads(r["data"])) for r in rows}
 
+    def asked_profiles(self, pks: list[str]) -> set[str]:
+        """Authors whose profile was requested, found or not."""
+        if not pks:
+            return set()
+        marks = ",".join("?" * len(pks))
+        with self._conn() as db:
+            return {r["pk"] for r in db.execute(f"SELECT pk FROM profiles WHERE pk IN ({marks})", pks)}
+
     def save_profile(self, pk: str, profile: Profile | None, at: datetime | None = None) -> None:
         data = json.dumps(profile.to_dict()) if profile else None
         with self._conn() as db:
@@ -367,6 +375,15 @@ class Store:
                 "SELECT country, joined FROM abouts WHERE pk = ? AND fetched_at > ?", (pk, oldest)
             ).fetchone()
         return About(country=row["country"], joined=row["joined"]) if row else None
+
+    def abouts(self, pks: list[str]) -> dict[str, About]:
+        """Of any age: a country once read is still the best known."""
+        if not pks:
+            return {}
+        marks = ",".join("?" * len(pks))
+        with self._conn() as db:
+            rows = db.execute(f"SELECT pk, country, joined FROM abouts WHERE pk IN ({marks})", pks).fetchall()
+        return {r["pk"]: About(country=r["country"], joined=r["joined"]) for r in rows}
 
     def save_about(self, pk: str, about: About) -> None:
         with self._conn() as db:

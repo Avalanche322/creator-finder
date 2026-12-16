@@ -162,6 +162,13 @@ TEXTS: dict[str, tuple[str, str]] = {
     ),
     "results.csv_selected": ("CSV: вибрані", "CSV: selected"),
     "results.csv_all": ("CSV: усі показані", "CSV: all shown"),
+    "unchecked.title": ("Не перевірені: {n}", "Not checked: {n}"),
+    "unchecked.hint": (
+        "Автори, до яких пошук не дійшов, імовірно місцеві вгорі. Країна й підписники невідомі; цифри — "
+        "з найкращого знайденого допису. Відкривай їх у своєму браузері, не з акаунта для збору.",
+        "Authors the search did not get to, likely local ones first. Country and followers are unknown; "
+        "the numbers are of the best post found. Open them in your own browser, not with a search account.",
+    ),
     "results.grid_empty": (
         "Креатори зʼявляться тут, щойно завантажаться перші профілі",
         "Creators will appear here as soon as the first profiles load",
@@ -204,6 +211,14 @@ TEXTS: dict[str, tuple[str, str]] = {
     "col.public_phone": ("Телефон", "Phone"),
     "col.external_url": ("Сайт", "Website"),
     "col.biography": ("Біо", "Bio"),
+    "col.place": ("Місце допису", "Post place"),
+    "col.likes": ("Лайки", "Likes"),
+    "col.comments": ("Коментарі", "Comments"),
+    "col.views": ("Перегляди", "Views"),
+    "col.posted_at": ("Дата допису", "Posted"),
+    "col.post": ("Допис", "Post"),
+    "col.post_open": ("відкрити", "open"),
+    "col.caption": ("Підпис", "Caption"),
     "col.last_post_at": ("Останній пост", "Last post"),
     # Accounts
     "account.title": ("Акаунти Instagram", "Instagram accounts"),

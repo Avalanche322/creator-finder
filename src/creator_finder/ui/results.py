@@ -9,9 +9,9 @@ from datetime import datetime
 from nicegui import ui
 
 from ..errors import explain, stored
-from ..export import to_csv
+from ..export import to_csv, unchecked_to_csv
 from ..i18n import count, number, pack, t, unpack
-from ..pipeline import CreatorRow, apply_filters, build_rows, has_area
+from ..pipeline import CreatorRow, UncheckedRow, apply_filters, build_rows, build_unchecked, has_area
 from ..titles import search_title, title_for
 from .common import KIND_ICON, get_app, layout, notice, panel, pill, stat, when
 
@@ -63,6 +63,34 @@ def _grid_row(r: CreatorRow) -> dict:
     tick = " ✔" if r.is_verified else ""
     data["link"] = f'<a href="{url}" target="_blank" rel="noopener">@{name}</a>{tick}'
     data["biography"] = " ".join(r.biography.split())
+    return data
+
+
+def _unchecked_columns() -> list[dict]:
+    num = {"type": "numericColumn", "filter": "agNumberColumnFilter", "width": 120}
+    return [
+        {"headerName": t("col.link"), "field": "link", "pinned": "left", "width": 190},
+        {"headerName": t("col.post"), "field": "post", "width": 110},
+        {"headerName": t("col.full_name"), "field": "full_name", "width": 160},
+        {"headerName": t("col.views"), "field": "views", **num},
+        {"headerName": t("col.likes"), "field": "likes", **num},
+        {"headerName": t("col.comments"), "field": "comments", **num},
+        {"headerName": t("col.posted_at"), "field": "posted_at", "width": 130},
+        {"headerName": t("col.place"), "field": "place", "width": 200},
+        {"headerName": t("col.account_country"), "field": "account_country", "width": 140},
+        {"headerName": t("col.matched"), "field": "matched", "width": 160},
+        {"headerName": t("col.caption"), "field": "caption", "width": 320, "tooltipField": "caption"},
+    ]
+
+
+def _unchecked_grid_row(r: UncheckedRow) -> dict:
+    def link(url: str, text: str) -> str:
+        return f'<a href="{html.escape(url)}" target="_blank" rel="noopener">{html.escape(text)}</a>'
+
+    data = r.to_dict()
+    data["link"] = link(r.profile_url, f"@{r.username}")
+    data["post"] = link(r.post_url, t("col.post_open")) if r.post_url else ""
+    data["caption"] = " ".join(r.caption.split())
     return data
 
 
@@ -242,6 +270,35 @@ def search_page(search_id: int) -> None:
         auto_size_columns=False,
     ).classes("cf-grid w-full h-[620px]")
 
+    unchecked: dict[str, list[UncheckedRow]] = {"rows": []}
+    with ui.expansion(icon="person_search", value=False).classes(
+        "cf-panel cf-expansion w-full"
+    ) as unchecked_block:
+        with ui.row().classes("w-full items-center gap-3 pb-3"):
+            ui.label(t("unchecked.hint")).classes("cf-hint grow basis-0 min-w-[260px]")
+            ui.button("CSV", icon="download", on_click=lambda: download_unchecked()).props(
+                "outline no-wrap color=grey-9"
+            )
+        unchecked_grid = ui.aggrid(
+            {
+                "columnDefs": _unchecked_columns(),
+                "rowData": [],
+                "defaultColDef": {"sortable": True, "filter": True, "resizable": True},
+                "pagination": True,
+                "paginationPageSize": 50,
+                "tooltipShowDelay": 300,
+                "rowHeight": 40,
+                "headerHeight": 40,
+            },
+            html_columns=[0, 1],
+            theme="quartz",
+            auto_size_columns=False,
+        ).classes("cf-grid w-full h-[480px]")
+
+    def download_unchecked() -> None:
+        name = f"unchecked-{search_id}-{datetime.now():%Y%m%d-%H%M}.csv"
+        ui.download.content(unchecked_to_csv(unchecked["rows"]), name, media_type="text/csv")
+
     def refresh_rows(save: bool = False) -> None:
         record = app.store.get_search(search_id)
         if record is None:
@@ -261,6 +318,12 @@ def search_page(search_id: int) -> None:
             grid.options["overlayNoRowsTemplate"] = t("results.grid_filtered")
         grid.options["rowData"] = [_grid_row(r) for r in rows]
         grid.update()
+        left = build_unchecked(app.store, record)
+        unchecked["rows"] = left
+        unchecked_block.text = t("unchecked.title", n=number(len(left)))
+        unchecked_block.set_visibility(bool(left))
+        unchecked_grid.options["rowData"] = [_unchecked_grid_row(r) for r in left]
+        unchecked_grid.update()
 
     async def find_similar() -> None:
         picked = {r["username"] for r in await grid.get_selected_rows()}

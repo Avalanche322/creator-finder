@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import csv
 import io
+from collections.abc import Sequence
+from dataclasses import fields
 
-from .pipeline import CreatorRow
+from .pipeline import CreatorRow, UncheckedRow
 
 COLUMNS = [
     "username",
@@ -53,10 +55,18 @@ def _cell(value: object) -> object:
 
 
 def to_csv(rows: list[CreatorRow]) -> bytes:
+    return _csv(rows, COLUMNS)
+
+
+def unchecked_to_csv(rows: list[UncheckedRow]) -> bytes:
+    return _csv(rows, [f.name for f in fields(UncheckedRow)])
+
+
+def _csv(rows: Sequence[CreatorRow | UncheckedRow], columns: list[str]) -> bytes:
     buffer = io.StringIO()
-    writer = csv.DictWriter(buffer, fieldnames=COLUMNS, extrasaction="ignore")
+    writer = csv.DictWriter(buffer, fieldnames=columns, extrasaction="ignore")
     writer.writeheader()
     for row in rows:
         data = row.to_dict()
-        writer.writerow({k: _cell(data[k]) for k in COLUMNS})
+        writer.writerow({k: _cell(data[k]) for k in columns})
     return ("﻿" + buffer.getvalue()).encode("utf-8")
