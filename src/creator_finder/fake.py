@@ -131,7 +131,7 @@ class FakeSource:
         return Profile(
             pk=pk,
             username=f"creator_{n:03d}",
-            full_name=f"Креатор {n}",
+            full_name=f"Creator {n}",
             biography=f"{niche} • {bio_city} • collabs in DM",
             followers=int(rng.lognormvariate(8.5, 1.3)),
             following=rng.randrange(50, 1500),

@@ -9,6 +9,10 @@ interface in English and Ukrainian.
 > and Instagram may ask for verification, restrict an account or disable it. Use **separate
 > accounts**, never your main one.
 
+![Results: a table of creators with followers, reel views and engagement rate](docs/screenshots/results.png)
+
+*All screenshots show the demo mode: the creators are made up.*
+
 ## Why it exists
 
 Finding creators by hand means opening a hashtag, clicking through profiles one by one, and copying
@@ -39,6 +43,8 @@ It is a tool for one person on one computer, not a team service.
 ## Features
 
 ### Search
+
+![Search form: hashtags, countries, follower range and limit](docs/screenshots/search.png)
 
 - **Hashtags.** Authors of top reels and posts from Instagram's search for the tag. Tags from the last
   search are filled in, and earlier ones are one click away.
@@ -71,6 +77,8 @@ rest.
   read for creators with fewer than 3 found.
 
 ### Results and export
+
+![A running search: progress, share of each account and the log](docs/screenshots/progress.png)
 
 - A table with sorting, filters and quick search, filled in while the search runs.
 - CSV of all shown or only selected creators: profile, contacts, country, metrics, where they were found.
@@ -122,16 +130,13 @@ uv run creator-finder export <search id>  # CSV without the interface
   computer share one network, so Instagram may link them. There is no proxy support.
 - **It is slow on purpose.** One account checked about 50 profiles in 15 minutes in a real search with
   places. More accounts help with profiles and with several tags, but one tag is always read by one account.
-- **It can break.** The private API is undocumented and changes without notice.
 - **Hashtag search returns top posts only.** Instagram returns the recent and reels tabs empty for this
   kind of access.
 - **Location is not always known.** Many creators hide their country; the score then relies on weaker signals.
 - **Metrics are a sample.** They come from the posts found and, optionally, the latest 12 reels, not from
   a creator's full history.
-- **Private accounts are skipped.** Email and phone appear only when a creator made them public.
 - **Instagram only**, one search at a time, one user, no remote access: the interface listens on
   `127.0.0.1`.
-- **Running several real accounts together has not been tested yet**, only with demo data.
 
 You are responsible for how you use the collected data, including privacy laws such as GDPR.
 
@@ -163,6 +168,7 @@ src/creator_finder/
   export.py      CSV
   cli.py         terminal commands
 tests/           never contact Instagram
+docs/            screenshots for this page
 ```
 
 ### Data
