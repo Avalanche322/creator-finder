@@ -30,3 +30,17 @@ ui:
 # The interface with made-up data, no Instagram account needed
 ui-fake:
     CREATOR_FINDER_FAKE=1 CREATOR_FINDER_FAKE_DELAY=0.4 CREATOR_FINDER_HOME=.fake-home uv run creator-finder ui
+
+# The interface in Docker on http://127.0.0.1:8080, with the same data as `just ui`
+docker-ui:
+    mkdir -p "${CREATOR_FINDER_HOME:-$HOME/.config/creator-finder}"
+    TZ="${TZ:-$(readlink /etc/localtime | sed 's#.*/zoneinfo/##')}" docker compose up --build app
+
+# Log in to Instagram through Docker, once per account
+docker-login:
+    mkdir -p "${CREATOR_FINDER_HOME:-$HOME/.config/creator-finder}"
+    docker compose run --rm --build app login
+
+# The demo mode in Docker
+docker-demo:
+    docker compose up --build demo

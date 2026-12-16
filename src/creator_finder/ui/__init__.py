@@ -1,6 +1,8 @@
-"""Local web interface (NiceGUI). Listens on 127.0.0.1 only."""
+"""Local web interface (NiceGUI). Listens on 127.0.0.1 unless CREATOR_FINDER_HOST says otherwise."""
 
 from __future__ import annotations
+
+import os
 
 from nicegui import ui
 
@@ -16,7 +18,7 @@ def run(port: int = 8080, app: App | None = None) -> None:
 
     apply_theme()
     ui.run(
-        host="127.0.0.1",
+        host=os.environ.get("CREATOR_FINDER_HOST") or "127.0.0.1",  # the Docker image sets 0.0.0.0
         port=port,
         title="Creator Finder",
         reload=False,

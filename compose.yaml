@@ -1,0 +1,24 @@
+services:
+  app:
+    build: .
+    image: creator-finder
+    init: true
+    ports:
+      - "127.0.0.1:8080:8080" # this computer only: the interface has no password
+    environment:
+      TZ: ${TZ:-UTC} # for times in the log and "profiles today"; `just docker-ui` passes yours
+    volumes:
+      # The same folder as without Docker, so accounts and searches are shared
+      - ${CREATOR_FINDER_HOME:-${HOME}/.config/creator-finder}:/data
+
+  # Made-up data, nothing is kept: docker compose up demo
+  demo:
+    image: creator-finder
+    build: .
+    init: true
+    profiles: [demo]
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      CREATOR_FINDER_FAKE: "1"
+      CREATOR_FINDER_FAKE_DELAY: "0.4"

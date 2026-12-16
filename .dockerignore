@@ -1,0 +1,6 @@
+# Only what the image needs: sessions and databases can never get in
+*
+!pyproject.toml
+!uv.lock
+!src
+**/__pycache__

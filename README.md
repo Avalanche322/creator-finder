@@ -124,6 +124,29 @@ uv run creator-finder logout <username>   # delete a saved session
 uv run creator-finder export <search id>  # CSV without the interface
 ```
 
+### With Docker
+
+Only Docker is needed, not uv or Python. `compose.yaml` keeps data in the same
+`~/.config/creator-finder/` folder, so accounts and searches are shared with the version without Docker.
+
+```bash
+mkdir -p ~/.config/creator-finder          # once, so that the folder belongs to you
+
+docker compose up --build demo             # made-up data, no Instagram account needed
+docker compose run --rm --build app login  # log in, once per account
+docker compose up --build app              # open http://127.0.0.1:8080
+```
+
+With just, the same commands are `just docker-demo`, `just docker-login` and `just docker-ui`.
+
+- Where the interface says `just login`, use the Docker login command above.
+- Times are in UTC unless you set `TZ`, for example `TZ=Europe/Kyiv docker compose up app`.
+  `just docker-ui` takes it from your computer.
+- Do not run the Docker and the normal version on the same data at the same time.
+- While it runs, other commands go through it: `docker compose exec app creator-finder status`.
+- The container runs as user 1000. On Linux, if your user id is different, add
+  `--user "$(id -u):$(id -g)"` to `run`, or set `user:` in `compose.yaml`.
+
 ## Limitations
 
 - **Accounts can be restricted.** Pauses lower the risk but do not remove it. Several accounts on one
@@ -149,6 +172,7 @@ You are responsible for how you use the collected data, including privacy laws s
 | [NiceGUI](https://nicegui.io/) with AG Grid | Interface and results table |
 | SQLite | Searches, posts and cached profiles |
 | [Typer](https://typer.tiangolo.com/) | Terminal commands |
+| Docker (optional) | Running without installing Python |
 | pytest, Ruff, just | Tests, linting, command shortcuts |
 
 ### Code
@@ -192,4 +216,5 @@ Environment variables, all optional:
 | `CREATOR_FINDER_HOME` | `~/.config/creator-finder` | Where data is kept |
 | `CREATOR_FINDER_DELAY_MIN`, `CREATOR_FINDER_DELAY_MAX` | `4`, `10` | Pause between requests, seconds |
 | `CREATOR_FINDER_PROFILE_MAX_AGE_DAYS` | `14` | How long profiles stay cached |
+| `CREATOR_FINDER_HOST` | `127.0.0.1` | Address the interface listens on. It has no password, so keep it local; the Docker image sets `0.0.0.0` inside the container |
 | `CREATOR_FINDER_FAKE` | off | `1` turns on demo data |
