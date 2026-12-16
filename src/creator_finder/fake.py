@@ -15,8 +15,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from .errors import NeedsVerification
-from .models import Author, Place, Post, PostTab, Profile
-from .source import About
+from .models import About, Author, Place, Post, PostTab, Profile
 
 NICHES = ["кава", "фітнес", "мама", "travel", "food", "beauty", "nutritionist", "photo"]
 # (profile city, how the bio names it)
@@ -52,6 +51,10 @@ class FakeSource:
         self.population = population
         self.calls: list[str] = []
         self.profile_calls = 0
+
+    @property
+    def requests_made(self) -> int:
+        return len(self.calls)
 
     def _request(self, name: str) -> None:
         self.calls.append(name)

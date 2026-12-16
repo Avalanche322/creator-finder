@@ -66,8 +66,12 @@ Searches with places check whether a creator is really from there:
 | "About this account" shows another country | 0, whatever the bio says |
 | The country is not shown | Counted from post geotags, profile city and bio |
 
-Only creators with a score of 1 or more count toward the limit. A switch on the results page shows the
-rest.
+In a hashtag search, a post geotagged in a chosen place is enough for a score of 1, and the country is
+not requested.
+
+Only creators with a score of 1 or more count toward the limit. Authors whose account is based elsewhere
+are skipped before their profile is read, so they are not in the results. A switch on the results page
+shows the others that were read but scored 0.
 
 ### Metrics
 
@@ -94,8 +98,14 @@ rest.
 ### Protecting accounts
 
 - A 4–10 second pause between requests for every account, and only one search at a time.
+- **A daily limit**, 200 requests per account by default, changed on the Accounts page. When it is reached,
+  the search waits and goes on by itself the next day after 9:00, if the program is open. Instagram
+  publishes no safe number, so the default is only a cautious guess.
+- **Fewer requests per creator.** Authors who look local by geotags, flags and names are checked first, and
+  the country is read before the profile (or after it when the follower range is stricter). Replaying two
+  saved searches gave the same creators with 25–28% fewer requests.
 - Profiles are cached for 14 days and not requested again.
-- When Instagram asks for verification or a pause, the search stops, says why and keeps its progress.
+- When Instagram asks for verification or a pause, the search stops at once, says why and keeps its progress.
   **Continue search** picks up from the same point.
 - The password and 2FA code are typed in the terminal and never stored. Only the session is.
 
@@ -185,6 +195,7 @@ src/creator_finder/
   source.py      every request to Instagram
   fake.py        made-up data for the demo mode and tests
   geo.py         the local score
+  clues.py       who to check first
   regions.py     regions, countries and cities; edit to add more
   store.py       the database
   session.py     logins and saved sessions
@@ -203,7 +214,7 @@ Everything is kept in `~/.config/creator-finder/`, outside the repository:
 |---|---|
 | `sessions/<username>.json` | Saved sessions, readable only by you. Treat them like passwords |
 | `accounts.json` | Which accounts are switched off |
-| `settings.json` | Interface language |
+| `settings.json` | Interface language and the daily limit |
 | `data.db` | Searches, posts and profiles |
 | `exports/` | CSV files saved from the terminal |
 

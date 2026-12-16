@@ -8,11 +8,11 @@ from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .models import Author, Filters, Hit, Post, Profile
+from .models import About, Author, Filters, Hit, Post, Profile
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS searches (
@@ -62,7 +62,22 @@ CREATE TABLE IF NOT EXISTS profiles (
     data TEXT,
     fetched_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS abouts (
+    pk TEXT PRIMARY KEY,
+    country TEXT NOT NULL,
+    joined TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS usage (
+    day TEXT NOT NULL,
+    account TEXT NOT NULL,
+    requests INTEGER NOT NULL,
+    PRIMARY KEY (day, account)
+);
 """
+
+# Columns added after the first version: (table, column)
+ADDED_COLUMNS = (("posts", "caption"), ("hits", "full_name"))
 
 
 def _now() -> datetime:
@@ -91,6 +106,7 @@ class Candidate:
     pk: str
     username: str
     hits: int
+    full_name: str = ""
 
 
 class Store:
@@ -98,6 +114,9 @@ class Store:
         self.path = str(path)
         with self._conn() as db:
             db.executescript(SCHEMA)
+            for table, column in ADDED_COLUMNS:
+                if column not in {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
@@ -185,9 +204,9 @@ class Store:
     def _save_posts(self, db: sqlite3.Connection, posts: list[Post]) -> None:
         db.executemany(
             "INSERT INTO posts (pk, author_pk, likes, comments, views, taken_at, is_reel,"
-            " place_pk, place_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " place_pk, place_name, caption) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT(pk) DO UPDATE SET likes = excluded.likes, comments = excluded.comments,"
-            " views = excluded.views",
+            " views = excluded.views, caption = excluded.caption",
             [
                 (
                     p.pk,
@@ -199,6 +218,7 @@ class Store:
                     int(p.is_reel),
                     p.place_pk,
                     p.place_name,
+                    p.caption,
                 )
                 for p in posts
             ],
@@ -208,10 +228,17 @@ class Store:
         with self._conn() as db:
             self._save_posts(db, [h.post for h in hits if h.post])
             db.executemany(
-                "INSERT OR IGNORE INTO hits (search_id, author_pk, username, matched, post_pk)"
-                " VALUES (?, ?, ?, ?, ?)",
+                "INSERT OR IGNORE INTO hits (search_id, author_pk, username, matched, post_pk, full_name)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
                 [
-                    (search_id, h.author.pk, h.author.username, h.matched, h.post.pk if h.post else "")
+                    (
+                        search_id,
+                        h.author.pk,
+                        h.author.username,
+                        h.matched,
+                        h.post.pk if h.post else "",
+                        h.author.full_name,
+                    )
                     for h in hits
                 ],
             )
@@ -220,11 +247,15 @@ class Store:
         """Authors found by a search, the most often found first."""
         with self._conn() as db:
             rows = db.execute(
-                "SELECT author_pk, MAX(username) AS username, COUNT(*) AS n FROM hits"
+                "SELECT author_pk, MAX(username) AS username, MAX(full_name) AS full_name, COUNT(*) AS n"
+                " FROM hits"
                 " WHERE search_id = ? GROUP BY author_pk ORDER BY n DESC, username",
                 (search_id,),
             ).fetchall()
-        return [Candidate(pk=r["author_pk"], username=r["username"], hits=r["n"]) for r in rows]
+        return [
+            Candidate(pk=r["author_pk"], username=r["username"], hits=r["n"], full_name=r["full_name"])
+            for r in rows
+        ]
 
     def matches(self, search_id: int) -> dict[str, list[str]]:
         with self._conn() as db:
@@ -248,6 +279,7 @@ class Store:
             is_reel=bool(row["is_reel"]),
             place_pk=row["place_pk"],
             place_name=row["place_name"],
+            caption=row["caption"],
         )
 
     def found_posts(self, search_id: int, *, places_only: bool = False) -> dict[str, list[Post]]:
@@ -326,9 +358,36 @@ class Store:
                 (pk, data, _iso(at or _now())),
             )
 
-    def profiles_fetched_since(self, since: datetime) -> int:
+    # "About this account", kept apart: authors from elsewhere are skipped before their profile is read
+
+    def cached_about(self, pk: str, max_age_days: int) -> About | None:
+        oldest = _iso(_now() - timedelta(days=max_age_days))
         with self._conn() as db:
             row = db.execute(
-                "SELECT COUNT(*) AS n FROM profiles WHERE fetched_at >= ?", (_iso(since),)
+                "SELECT country, joined FROM abouts WHERE pk = ? AND fetched_at > ?", (pk, oldest)
             ).fetchone()
-        return int(row["n"])
+        return About(country=row["country"], joined=row["joined"]) if row else None
+
+    def save_about(self, pk: str, about: About) -> None:
+        with self._conn() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO abouts (pk, country, joined, fetched_at) VALUES (?, ?, ?, ?)",
+                (pk, about.country, about.joined, _iso(_now())),
+            )
+
+    # Requests each account made per day (local date), for the daily limit
+
+    def add_usage(self, account: str, requests: int, day: date) -> None:
+        with self._conn() as db:
+            db.execute(
+                "INSERT INTO usage (day, account, requests) VALUES (?, ?, ?)"
+                " ON CONFLICT(day, account) DO UPDATE SET requests = requests + excluded.requests",
+                (day.isoformat(), account, requests),
+            )
+
+    def usage(self, day: date) -> dict[str, int]:
+        with self._conn() as db:
+            rows = db.execute(
+                "SELECT account, requests FROM usage WHERE day = ?", (day.isoformat(),)
+            ).fetchall()
+        return {r["account"]: r["requests"] for r in rows}

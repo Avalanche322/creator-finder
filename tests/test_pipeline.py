@@ -165,7 +165,7 @@ def test_places_narrow_a_tag_search_instead_of_adding_their_pages(store: Store, 
         "targets": [{"country": "MX", "city": "Puebla"}],
         "geo_tabs": ["top"],
         "amount": 40,
-        "profile_limit": 5,
+        "profile_limit": 50,
     }
     search_id = store.create_search("combo", "fitness", params, Filters())
 
@@ -176,8 +176,11 @@ def test_places_narrow_a_tag_search_instead_of_adding_their_pages(store: Store, 
     rows = build_rows(store, store.get_search(search_id))
     assert {r.found_via for r in rows} == {"tag"}
     assert all(r.local_score is not None for r in rows)
-    # "About this account" is read for each creator of a search with places.
-    assert len([c for c in source.calls if c.startswith("about:")]) == len(rows)
+    # "About this account" is read for everyone whose post is not geotagged in the chosen places.
+    asked = {c.removeprefix("about:") for c in source.calls if c.startswith("about:")}
+    unasked = [r for r in rows if r.pk not in asked and not r.is_private]
+    assert asked and unasked
+    assert all(r.local_score and not r.account_country for r in unasked)
     assert {r.account_country for r in rows if r.local_score and r.local_score >= 3} <= {
         "Mexico",
         "United States",

@@ -10,7 +10,7 @@ from nicegui import ui
 
 from ..errors import explain, stored
 from ..export import to_csv
-from ..i18n import count, number, t, unpack
+from ..i18n import count, number, pack, t, unpack
 from ..pipeline import CreatorRow, apply_filters, build_rows, has_area
 from ..titles import search_title, title_for
 from .common import KIND_ICON, get_app, layout, notice, panel, pill, stat, when
@@ -101,10 +101,14 @@ def search_page(search_id: int) -> None:
         text = unpack(record.message) or t(
             "results.never_run" if record.status == "new" else "results.stopped"
         )
-        with ui.row().classes("w-full items-center gap-3 no-wrap"):
-            with ui.element("div").classes("grow min-w-0"):
+        with ui.row().classes("w-full items-center gap-3"):
+            with ui.element("div").classes("grow basis-0 min-w-[260px]"):
                 notice(kind, text)
-            ui.button(t("results.continue"), icon="play_arrow", on_click=resume).tooltip(
+            if record.status == "waiting":
+                ui.button(t("results.cancel_wait"), icon="event_busy", on_click=cancel_wait).props(
+                    "outline no-wrap color=grey-9"
+                )
+            ui.button(t("results.continue"), icon="play_arrow", on_click=resume).props("no-wrap").tooltip(
                 t("results.continue_tip")
             )
 
@@ -133,13 +137,19 @@ def search_page(search_id: int) -> None:
                 stat(f"{p.steps_done} / {p.steps_total}", t("results.steps"))
                 stat(p.candidates, t("results.candidates"))
                 stat(f"{p.profiles_done} / {p.profiles_total}", t("results.profiles"))
-                stat(p.fetched_today, t("results.today"))
+                used = f"{p.requests_today} / {p.requests_limit}" if p.requests_limit else p.requests_today
+                stat(used, t("results.today"))
             if len(p.by_account) > 1:
                 shares = " · ".join(f"@{name}: {n}" for name, n in p.by_account.items())
                 ui.label(t("results.by_account", shares=shares)).classes("cf-hint")
 
     def _act(action) -> None:
         action()
+        status_block.refresh()
+
+    def cancel_wait() -> None:
+        if not app.running():
+            app.store.set_status(search_id, "stopped", pack("stop.by_user"))
         status_block.refresh()
 
     def resume() -> None:

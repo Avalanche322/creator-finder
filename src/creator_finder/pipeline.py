@@ -7,13 +7,14 @@ import threading
 from collections import deque
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime
+from datetime import date, datetime
 
-from .config import Config
+from . import clues
+from .config import Config, daily_limit
 from .errors import SourceError
-from .geo import GeoArea, local_score, mentions_any
+from .geo import GeoArea, is_country, local_score, mentions_any
 from .i18n import count, pack, t, unpack
-from .models import Filters, Post, Profile
+from .models import About, Filters, Post, Profile
 from .regions import shown_match
 from .searches import Step, plan_steps
 from .searches import geo as geo_search
@@ -29,6 +30,10 @@ MAX_TRANSIENT_ERRORS = 3
 
 class Stopped(Exception):
     pass
+
+
+class DayLimit(Exception):
+    """The account made all its requests for today."""
 
 
 class Control:
@@ -72,11 +77,12 @@ class Progress:
     candidates: int = 0
     profiles_done: int = 0
     profiles_total: int = 0
-    fetched_today: int = 0
+    requests_today: int = 0  # by the accounts at work, earlier searches included
+    requests_limit: int = 0  # for all of them; 0 is no limit
     finished: bool = False
     log: list[str] = field(default_factory=list)  # the last 300 lines
     said: int = 0  # lines ever said, so a viewer can tell which ones are new
-    by_account: dict[str, int] = field(default_factory=dict)  # profiles each account has read
+    by_account: dict[str, int] = field(default_factory=dict)  # requests each account made today
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def say(self, line: str) -> None:
@@ -104,14 +110,29 @@ class WorkQueue[T]:
 
     def take(self) -> T | None:
         with self._changed:
-            while not self._halted and self._items:
-                if self._limit is None or self.done + self._busy < self._limit:
+            while not self._halted and not self.complete:
+                if self._items and (self._limit is None or self.done + self._busy < self._limit):
                     self._busy += 1
                     return self._items.popleft()
-                if self.done >= self._limit:
+                if not self._items and not self._busy:
                     return None
-                self._changed.wait()  # the items in work may be enough
+                self._changed.wait()  # items in work may be enough, or may be put back
             return None
+
+    @property
+    def complete(self) -> bool:
+        return self._limit is not None and self.done >= self._limit
+
+    @property
+    def unfinished(self) -> bool:
+        return bool(self._items) and not self.complete
+
+    def put_back(self, item: T) -> None:
+        """For another account, or for the next run."""
+        with self._changed:
+            self._busy -= 1
+            self._items.appendleft(item)
+            self._changed.notify_all()
 
     def finish(self, counts: bool) -> None:
         with self._changed:
@@ -129,25 +150,45 @@ class Worker:
     """One account's share of a search: its source, its error count, its name in the journal."""
 
     def __init__(
-        self, name: str, source: CreatorSource, control: Control, progress: Progress, shared: bool
+        self,
+        name: str,
+        source: CreatorSource,
+        control: Control,
+        progress: Progress,
+        shared: bool,
+        store: Store,
+        limit: int,
     ) -> None:
         self.name = name
         self.source = source
         self.control = control
         self.progress = progress
         self.shared = shared  # several accounts run, so the journal says which one
+        self.store = store
+        self.limit = limit  # requests a day, 0 is no limit
         self.errors = 0
         self.queue: WorkQueue | None = None
+        self._show_usage()
 
     def say(self, line: str) -> None:
         self.progress.say(f"[{self.name}] {line}" if self.shared else line)
 
+    def _show_usage(self) -> int:
+        used = self.store.usage(today()).get(self.name, 0)
+        with self.progress.lock:
+            self.progress.by_account[self.name] = used
+            self.progress.requests_today = sum(self.progress.by_account.values())
+        return used
+
     def request[T](self, what: str, call: Callable[[CreatorSource], T]) -> T | None:
         """One request. None when it failed for an unclear reason; too many of those in a row
-        for this account, or any refusal by Instagram, is raised."""
+        for this account, any refusal by Instagram, or the end of the daily limit is raised."""
         self.control.checkpoint(lambda: self.say(t("log.pause")))
         if self.queue and self.queue.halted:
             raise Stopped
+        if self.limit and self._show_usage() >= self.limit:
+            raise DayLimit
+        before = self.source.requests_made
         try:
             result = call(self.source)
         except TransientError as e:
@@ -156,6 +197,9 @@ class Worker:
             if self.errors >= MAX_TRANSIENT_ERRORS:
                 raise
             return None
+        finally:  # refused requests count too
+            self.store.add_usage(self.name, self.source.requests_made - before, today())
+            self._show_usage()
         self.errors = 0
         return result
 
@@ -170,7 +214,8 @@ class AccountFailed(Exception):
 
 
 def _share[T](workers: list[Worker], queue: WorkQueue[T], work: Callable[[Worker, T], bool]) -> None:
-    """Every account takes items until none are left. The first failure stops all of them."""
+    """Every account takes items until none are left. The first failure stops all of them; an account
+    at its daily limit leaves the rest to the others."""
     failures: list[tuple[Worker, Exception]] = []
 
     def loop(worker: Worker) -> None:
@@ -179,11 +224,14 @@ def _share[T](workers: list[Worker], queue: WorkQueue[T], work: Callable[[Worker
             counts = False
             try:
                 counts = work(worker, item)
+            except DayLimit:
+                queue.put_back(item)
+                worker.say(t("log.day_limit", n=worker.limit))
+                return
             except Exception as e:
                 failures.append((worker, e))
                 queue.halt()
-            finally:
-                queue.finish(counts)
+            queue.finish(counts)
 
     threads = [threading.Thread(target=loop, args=(w,), daemon=True) for w in workers[1:]]
     for thread in threads:
@@ -196,10 +244,13 @@ def _share[T](workers: list[Worker], queue: WorkQueue[T], work: Callable[[Worker
             raise AccountFailed(worker, error) from error
     if failures:
         raise Stopped
+    if queue.unfinished:
+        raise DayLimit
 
 
-def start_of_today() -> datetime:
-    return datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+def today() -> date:
+    """The day the limit counts, by this computer's clock."""
+    return datetime.now().astimezone().date()
 
 
 def run_search(
@@ -217,9 +268,13 @@ def run_search(
     if search is None:
         return
     store.set_status(search_id, "running")
-    workers = [Worker(name, s, control, progress, shared=len(sources) > 1) for name, s in sources.items()]
+    limit = daily_limit(config)
+    progress.requests_limit = limit * len(sources)
+    workers = [
+        Worker(name, s, control, progress, shared=len(sources) > 1, store=store, limit=limit)
+        for name, s in sources.items()
+    ]
     if len(workers) > 1:
-        progress.by_account = {w.name: 0 for w in workers}
         progress.say(t("log.accounts", n=len(workers), names=", ".join(w.name for w in workers)))
     try:
         _collect(search, store, workers, progress)
@@ -229,6 +284,10 @@ def run_search(
     except Stopped:
         store.set_status(search_id, "stopped", pack("stop.by_user"))
         progress.say(t("log.stopped"))
+    except DayLimit:
+        # App.continue_waiting starts it again on another day
+        store.set_status(search_id, "waiting", pack("stop.day_limit", n=limit))
+        progress.say(t("log.waiting"))
     except AccountFailed as e:
         status, message = _failure(e)
         store.set_status(search_id, status, message)
@@ -286,61 +345,115 @@ def _collect(search: SearchRecord, store: Store, workers: list[Worker], progress
     _share(workers, WorkQueue(left), collect)
 
 
+class PassRate:
+    """How often candidates passed a check in this run."""
+
+    def __init__(self) -> None:
+        self._passed = self._seen = 1  # no opinion at the start
+
+    def add(self, passed: bool) -> None:
+        self._seen += 1
+        self._passed += passed
+
+    @property
+    def value(self) -> float:
+        return self._passed / self._seen
+
+
+def _in_order(
+    candidates: list[Candidate], search: SearchRecord, posts: dict[str, list[Post]], located: set[str]
+) -> list[Candidate]:
+    """Those who look local first: every candidate looked at costs requests."""
+    chosen = geo_search.codes(search.params)
+    ranks = {
+        c.pk: 0 if c.pk in located else clues.rank(c.username, c.full_name, posts.get(c.pk, []), chosen)
+        for c in candidates
+    }
+    return sorted(candidates, key=lambda c: ranks[c.pk])  # stable: keeps the hit order inside
+
+
 def _fetch_profiles(
     search: SearchRecord, store: Store, workers: list[Worker], config: Config, progress: Progress
 ) -> None:
     """Profiles until `profile_limit` creators pass the search's filters (followers, private,
-    local), or the candidates run out. A profile outside the follower range costs no more
-    requests; "About this account" is read only for searches with places."""
+    local), or the candidates run out.
+
+    A candidate costs up to two requests, the country and the profile, so the check that drops
+    more people goes first: the country, unless the follower range turns out to be stricter."""
     limit = int(search.params.get("profile_limit") or 50)
     # Suggested accounts come with no posts: without their own reels there would be no metrics.
     fetch_recent = bool(search.params.get("fetch_recent")) or search.kind == "similar"
     f = search.filters
+    max_age = config.profile_max_age_days
     found_posts = store.found_posts(search.id)
     candidates = store.candidates(search.id)
     area = geo_search.area(search.params) if has_area(search) else None
     at_places = _posts_at_places(store, search, area, found_posts) if area is not None else {}
+    trusted: set[str] = set()  # no need to ask for the country, see geo.local_score
     if area is not None:
-        # Profiles cost a request each: authors with a post geotagged in the chosen places go first.
         located = {pk for pk, posts in found_posts.items() if _in_area(posts, area)}
-        candidates.sort(key=lambda c: c.pk not in located)  # stable: keeps the hit order inside
+        candidates = _in_order(candidates, search, found_posts, located)
+        if trusts_geotags(search) and (f.min_local_score or 0) <= 1:
+            trusted = located
+    from_here, in_range = PassRate(), PassRate()
+    has_range = f.min_followers is not None or f.max_followers is not None
     progress.stage = "profiles"
     progress.candidates = len(candidates)
     progress.profiles_total = min(limit, len(candidates))
     progress.profiles_done = 0
 
+    def elsewhere(about: About) -> bool:
+        assert area is not None
+        return bool(f.min_local_score and about.country and not is_country(about.country, area))
+
     def check(worker: Worker, candidate: Candidate) -> bool:
         """Whether the candidate passes the filters, reading what is not known yet."""
         pk, name = candidate.pk, f"@{candidate.username}"
-        fresh, profile = store.cached_profile(pk, config.profile_max_age_days)
+
+        def read_about() -> About | None:
+            about = worker.request(t("log.about", name=name), lambda s: s.about(pk))
+            if about is not None:
+                store.save_about(pk, about)
+                from_here.add(not elsewhere(about))
+                worker.say(t("log.based", name=name, country=about.country or t("log.country_hidden")))
+            return about
+
+        fresh, profile = store.cached_profile(pk, max_age)
+        if fresh and profile is None:
+            return False
+        wants_about = area is not None and pk not in trusted and not (fresh and profile.about_checked)
+        about = store.cached_about(pk, max_age) if wants_about else None
+        asked = False
+        country_first = f.min_local_score and (not has_range or from_here.value <= in_range.value)
+        if wants_about and about is None and not fresh and country_first:
+            about, asked = read_about(), True
+        if about and elsewhere(about):
+            worker.say(t("log.skip_place", name=name, reason=t("local.based", place=about.country)))
+            return False
+
         if not fresh:
             failed = worker.errors
             profile = worker.request(t("log.profile", name=name), lambda s: s.profile(pk))
             if worker.errors > failed:
                 return False  # not saved: the next run asks again
             store.save_profile(pk, profile)
-            progress.fetched_today = store.profiles_fetched_since(start_of_today())
-            with progress.lock:
-                progress.by_account[worker.name] = progress.by_account.get(worker.name, 0) + 1
-            if profile:
-                worker.say(f"{name}: {count(profile.followers, 'followers')}")
-            else:
+            if profile is None:
                 worker.say(t("log.no_profile", name=name))
-        if profile is None or (f.exclude_private and profile.is_private):
+                return False
+            worker.say(f"{name}: {count(profile.followers, 'followers')}")
+            in_range.add(_followers_ok(profile.followers, f))
+        if f.exclude_private and profile.is_private:
             return False
         if not _followers_ok(profile.followers, f):
             worker.say(t("log.skip_followers", name=name, followers=count(profile.followers, "followers")))
             return False
+        if wants_about and about is None and not asked:
+            about = read_about()
+        if about is not None:
+            profile = replace(profile, account_country=about.country, joined=about.joined, about_checked=True)
+            store.save_profile(pk, profile)
         if area is not None:
-            if not profile.about_checked:
-                about = worker.request(t("log.about", name=name), lambda s: s.about(pk))
-                if about is not None:
-                    profile = replace(
-                        profile, account_country=about.country, joined=about.joined, about_checked=True
-                    )
-                    store.save_profile(pk, profile)
-                    worker.say(t("log.based", name=name, country=about.country or t("log.country_hidden")))
-            local = local_score(profile, at_places.get(pk, []), area)
+            local = local_score(profile, at_places.get(pk, []), area, trust_geotag=trusts_geotags(search))
             if f.min_local_score is not None and local.score < f.min_local_score:
                 worker.say(t("log.skip_place", name=name, reason=local.reason or t("log.no_signs")))
                 return False
@@ -360,7 +473,6 @@ def _fetch_profiles(
         return True
 
     _share(workers, WorkQueue(candidates, limit), check)
-    progress.fetched_today = store.profiles_fetched_since(start_of_today())
 
 
 def _followers_ok(followers: int, f: Filters) -> bool:
@@ -473,6 +585,12 @@ def _in_area(posts: list[Post], area: GeoArea) -> list[Post]:
     return [p for p in posts if p.place_name and mentions_any(p.place_name, names)]
 
 
+def trusts_geotags(search: SearchRecord) -> bool:
+    """A geotag says where an author is from only when they were found by a hashtag: a search of
+    places finds everyone by a post there, visitors too."""
+    return bool(search.params.get("tags"))
+
+
 def has_area(search: SearchRecord) -> bool:
     """Whether rows of this search get a local score."""
     return search.kind == "geo" or (search.kind in ("combo", "similar") and geo_search.has_geo(search.params))
@@ -499,7 +617,7 @@ def build_rows(store: Store, search: SearchRecord) -> list[CreatorRow]:
         m = metrics(all_posts, profile.followers)
         score, reason = None, ""
         if area is not None:
-            local = local_score(profile, at_places.get(c.pk, []), area)
+            local = local_score(profile, at_places.get(c.pk, []), area, trust_geotag=trusts_geotags(search))
             score, reason = local.score, local.reason
         via = _found_via(search.kind, matches.get(c.pk, []))
         rows.append(_row(profile, via, matches.get(c.pk, []), len(posts_here), m, score, reason))

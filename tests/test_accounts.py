@@ -91,7 +91,7 @@ def test_accounts_share_the_work_without_repeating_it(store: Store, config: Conf
     for what in ("hashtag", "profile"):
         mine, theirs = _asked(a, what), _asked(b, what)
         assert mine and theirs and not set(mine) & set(theirs)
-    assert progress.by_account == {"a": len(_asked(a, "profile")), "b": len(_asked(b, "profile"))}
+    assert progress.by_account == {"a": len(a.calls), "b": len(b.calls)}
     # Exactly the limit, though several accounts look for the last ones at once.
     assert len(apply_filters(build_rows(store, store.get_search(search_id)), Filters())) == 20
 

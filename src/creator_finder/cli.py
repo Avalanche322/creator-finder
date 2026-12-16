@@ -65,20 +65,22 @@ def logout(username: str) -> None:
 
 @cli.command()
 def status() -> None:
-    """Show the accounts and how many profiles were requested today."""
-    from .pipeline import start_of_today
+    """Show the accounts and how many requests they made today."""
+    from .pipeline import today
     from .session import accounts
     from .store import Store
 
     config = load_config()
     ensure_home(config)
     found = accounts(config)
+    usage = Store(config.db_path).usage(today())
     for a in found:
-        typer.echo(f"@{a.username}: {t('cli.enabled' if a.enabled else 'cli.disabled')}")
+        state = t("cli.enabled" if a.enabled else "cli.disabled")
+        requests = count(usage.get(a.username, 0), "requests")
+        typer.echo(f"@{a.username}: {state}, {t('account.used', requests=requests)}")
     if not found:
         typer.echo(t("cli.no_accounts"))
-    used = Store(config.db_path).profiles_fetched_since(start_of_today())
-    typer.echo(t("cli.today", n=used))
+    typer.echo(t("cli.today", n=sum(usage.values())))
 
 
 @cli.command()

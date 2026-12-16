@@ -35,6 +35,11 @@ def _countries(params: dict[str, Any]) -> list[Country]:
     return [BY_CODE[c] for c in dict.fromkeys(params.get("countries", [])) if c in BY_CODE]
 
 
+def codes(params: dict[str, Any]) -> set[str]:
+    """Countries chosen as a whole or through a city."""
+    return {c.code for c in [*_countries(params), *(country for country, _ in _targets(params))]}
+
+
 def has_geo(params: dict[str, Any]) -> bool:
     return bool(_countries(params) or _targets(params))
 

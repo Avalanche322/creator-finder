@@ -5,18 +5,19 @@ from __future__ import annotations
 import re
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
 from functools import wraps
 from typing import TYPE_CHECKING, Any, Protocol
 
 from .errors import NeedsVerification, RateLimited, SessionExpired, SourceError
-from .models import Author, Place, Post, PostTab, Profile
+from .models import About, Author, Place, Post, PostTab, Profile
 
 if TYPE_CHECKING:
     from instagrapi import Client
 
 
 class CreatorSource(Protocol):
+    @property
+    def requests_made(self) -> int: ...  # every one, pages of a long answer too
     def hashtag_posts(self, tag: str, tab: PostTab, amount: int) -> list[Post]: ...
     def suggest_hashtags(self, query: str) -> list[str]: ...
     def find_places(self, query: str, near: tuple[float, float]) -> list[Place]: ...
@@ -28,14 +29,6 @@ class CreatorSource(Protocol):
     def similar_accounts(self, pk: str) -> list[Author]: ...
     def recent_posts(self, pk: str, amount: int) -> list[Post]: ...
     def recent_reels(self, pk: str, amount: int) -> list[Post]: ...
-
-
-@dataclass(frozen=True)
-class About:
-    """Instagram's "About this account" screen."""
-
-    country: str = ""  # English name; "" when the author does not share it
-    joined: str = ""  # "June 2014"
 
 
 class TransientError(SourceError):
@@ -70,13 +63,17 @@ def _int(value: Any) -> int | None:
     return int(value) if value is not None else None
 
 
+def _author(user: Any) -> Author:
+    return Author(pk=str(user.pk), username=user.username, full_name=getattr(user, "full_name", "") or "")
+
+
 def _post(media: Any) -> Post:
     location = getattr(media, "location", None)
     is_reel = getattr(media, "product_type", "") == "clips"
     views = media.play_count or media.view_count or None
     return Post(
         pk=str(media.pk),
-        author=Author(pk=str(media.user.pk), username=media.user.username),
+        author=_author(media.user),
         likes=None if media.like_and_view_counts_disabled else _int(media.like_count),
         comments=_int(media.comment_count),
         views=_int(views),
@@ -84,6 +81,7 @@ def _post(media: Any) -> Post:
         is_reel=is_reel,
         place_pk=str(location.pk) if location and location.pk else None,
         place_name=location.name if location else None,
+        caption=(getattr(media, "caption_text", "") or "")[:1000],
     )
 
 
@@ -105,6 +103,11 @@ class InstagrapiSource:
     def __init__(self, client: Client) -> None:
         self._client = client
         self._lock = threading.Lock()
+
+    @property
+    def requests_made(self) -> int:
+        c = self._client
+        return c.private_requests_count + c.public_requests_count + c.graphql_requests_count
 
     @_translated
     def hashtag_posts(self, tag: str, tab: PostTab, amount: int) -> list[Post]:
@@ -158,7 +161,7 @@ class InstagrapiSource:
 
     @_translated
     def search_accounts(self, query: str) -> list[Author]:
-        return [Author(pk=str(u.pk), username=u.username) for u in self._client.search_users(query)]
+        return [_author(u) for u in self._client.search_users(query)]
 
     @_translated
     def search_posts(self, query: str, amount: int) -> list[Post]:
@@ -169,7 +172,9 @@ class InstagrapiSource:
         from instagrapi.exceptions import UserNotFound
 
         try:
-            user = self._client.user_info(pk, use_cache=False)
+            # Not user_info: when Instagram refuses, it asks again through the website, and the
+            # account gets more requests right after a refusal.
+            user = self._client.user_info_v1(pk)
         except UserNotFound:
             return None
         phone = user.public_phone_number or user.contact_phone_number or ""
@@ -224,7 +229,11 @@ class InstagrapiSource:
         except (InvalidTargetUser, UserNotFound):  # "Not eligible for chaining"
             return []
         return [
-            Author(pk=str(u.get("pk") or u.get("pk_id") or u.get("id")), username=u["username"])
+            Author(
+                pk=str(u.get("pk") or u.get("pk_id") or u.get("id")),
+                username=u["username"],
+                full_name=u.get("full_name") or "",
+            )
             for u in answer.get("users") or []
             if u.get("username") and not u.get("is_private")
         ]

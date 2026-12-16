@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 
+from nicegui import app as web
 from nicegui import ui
 
 from ..app import App
@@ -13,6 +14,7 @@ from . import common
 
 def run(port: int = 8080, app: App | None = None) -> None:
     common.set_app(app or App())
+    web.timer(60, lambda: common.get_app().continue_waiting())
     from . import account, history, new_search, results  # noqa: F401  (registers the pages)
     from .theme import apply_theme
 

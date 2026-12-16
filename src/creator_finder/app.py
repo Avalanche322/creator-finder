@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from .config import Config, ensure_home, load_config
 from .errors import NotLoggedIn
@@ -12,6 +13,9 @@ from .pipeline import Control, Progress, run_search
 from .session import accounts, load_client, session_stamp
 from .source import CreatorSource, InstagrapiSource
 from .store import Store
+
+# Searches stopped by the daily limit go on from this hour, not right after midnight
+CONTINUE_FROM_HOUR = 9
 
 
 @dataclass
@@ -81,3 +85,21 @@ class App:
             self.job = job
             job.thread.start()
             return job
+
+    def continue_waiting(self, now: datetime | None = None) -> Job | None:
+        """Start a search that reached the daily limit on an earlier day; the one waiting longest
+        first. Called every minute while the interface runs."""
+        now = now or datetime.now().astimezone()
+        if self.running() or now.hour < CONTINUE_FROM_HOUR:
+            return None
+        waiting = [
+            s
+            for s in self.store.list_searches()
+            if s.status == "waiting" and s.updated_at.astimezone(now.tzinfo).date() < now.date()
+        ]
+        if not waiting:
+            return None
+        try:
+            return self.start(min(waiting, key=lambda s: s.updated_at).id)
+        except NotLoggedIn:
+            return None  # still waits; the Accounts page says why

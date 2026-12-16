@@ -11,6 +11,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .config import read_settings, write_setting
+
 LANGUAGES = {"uk": "Українська", "en": "English"}
 DEFAULT = "uk"
 
@@ -31,6 +33,7 @@ TEXTS: dict[str, tuple[str, str]] = {
     "status.paused": ("Пауза", "Paused"),
     "status.done": ("Готово", "Done"),
     "status.stopped": ("Зупинено", "Stopped"),
+    "status.waiting": ("Чекає нового дня", "Waiting for a new day"),
     "status.blocked": ("Instagram зупинив", "Stopped by Instagram"),
     "status.error": ("Помилка", "Error"),
     "kind.combo": ("Пошук", "Search"),
@@ -137,14 +140,15 @@ TEXTS: dict[str, tuple[str, str]] = {
         "З того ж місця; уже зібране повторно не запитується",
         "From the same point; what is already collected is not requested again",
     ),
+    "results.cancel_wait": ("Не продовжувати", "Do not continue"),
     "results.resume": ("Продовжити", "Resume"),
     "results.pause": ("Пауза", "Pause"),
     "results.stop": ("Стоп", "Stop"),
     "results.steps": ("кроків збору", "collection steps"),
     "results.candidates": ("кандидатів", "candidates"),
     "results.profiles": ("профілів", "profiles"),
-    "results.today": ("профілів запитано сьогодні", "profiles requested today"),
-    "results.by_account": ("Запитано профілів: {shares}", "Profiles requested: {shares}"),
+    "results.today": ("запитів сьогодні", "requests today"),
+    "results.by_account": ("Запитів сьогодні: {shares}", "Requests today: {shares}"),
     "results.journal": ("Журнал", "Log"),
     "results.local_only": ("Лише з вибраних місць", "Only from the chosen places"),
     "results.local_only_tip": ("Оцінка локальності ≥ 1", "Local score ≥ 1"),
@@ -247,6 +251,19 @@ TEXTS: dict[str, tuple[str, str]] = {
         "Run it once per account; earlier ones stay. The password and 2FA code are not stored, only "
         "the session. Refresh this page after logging in. Use separate accounts, not your main one.",
     ),
+    "account.limit_title": ("Денний ліміт", "Daily limit"),
+    "account.limit": ("Запитів на день з акаунта", "Requests a day per account"),
+    "account.limit_ph": ("без ліміту", "no limit"),
+    "account.limit_hint": (
+        "Коли всі увімкнені акаунти вичерпають ліміт, пошук чекає й сам продовжується наступного дня "
+        "після 9:00, якщо програма відкрита. Креатор коштує 1–2 запити, з добором reels до 4. "
+        "Безпечної кількості Instagram не називає; порожнє поле — без ліміту.",
+        "When all enabled accounts reach the limit, the search waits and goes on by itself the next day "
+        "after 9:00 if the program is open. A creator costs 1–2 requests, up to 4 with extra reels. "
+        "Instagram publishes no safe number; leave it empty for no limit.",
+    ),
+    "account.limit_saved": ("Ліміт збережено", "Limit saved"),
+    "account.used": ("сьогодні {requests}", "{requests} today"),
     "account.activity": ("Активність", "Activity"),
     "account.pause": ("пауза між запитами акаунта", "pause between an account's requests"),
     "account.seconds": ("{low}–{high} с", "{low}–{high} s"),
@@ -258,6 +275,8 @@ TEXTS: dict[str, tuple[str, str]] = {
     "log.pause": ("Пауза", "Paused"),
     "log.failed": ("Не вдалося ({what}): {error}", "Failed ({what}): {error}"),
     "log.accounts": ("Акаунтів у роботі {n}: {names}", "{n} accounts at work: {names}"),
+    "log.day_limit": ("Денний ліміт вичерпано: {n}", "Daily limit reached: {n}"),
+    "log.waiting": ("Продовжу наступного дня", "Will continue the next day"),
     "log.done": ("Готово", "Done"),
     "log.stopped": ("Зупинено", "Stopped"),
     "log.stopped_why": ("Зупинено: {kind}. {message}", "Stopped: {kind}. {message}"),
@@ -284,6 +303,12 @@ TEXTS: dict[str, tuple[str, str]] = {
     "stop.by_user": (
         "Зупинено. Можна продовжити з того ж місця.",
         "Stopped. You can continue from the same point.",
+    ),
+    "stop.day_limit": (
+        "Денний ліміт ({n} запитів на акаунт) вичерпано. Пошук продовжиться сам наступного дня після "
+        "9:00, якщо програма відкрита.",
+        "The daily limit ({n} requests per account) is reached. The search will go on by itself the "
+        "next day after 9:00 if the program is open.",
     ),
     "stop.transient": (
         "{n} запити поспіль не вдались, останній: {error}. "
@@ -367,7 +392,7 @@ TEXTS: dict[str, tuple[str, str]] = {
     "cli.enabled": ("увімкнено", "on"),
     "cli.disabled": ("вимкнено", "off"),
     "cli.no_accounts": ("Акаунтів немає: just login", "No accounts: just login"),
-    "cli.today": ("Профілів запитано сьогодні: {n}", "Profiles requested today: {n}"),
+    "cli.today": ("Запитів сьогодні: {n}", "Requests today: {n}"),
     "cli.no_search": ("Пошуку {id} немає.", "There is no search {id}."),
 }
 
@@ -443,12 +468,10 @@ def unpack(stored: str) -> str:
 
 
 def load_language(path: Path) -> None:
-    try:
-        set_language(json.loads(path.read_text())["language"])
-    except (OSError, ValueError, KeyError, TypeError):
-        set_language(DEFAULT)
+    code = read_settings(path).get("language")
+    set_language(code if isinstance(code, str) else DEFAULT)
 
 
 def save_language(path: Path, code: str) -> None:
     set_language(code)
-    path.write_text(json.dumps({"language": _current}))
+    write_setting(path, "language", _current)

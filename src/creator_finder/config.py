@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 
 def _int(name: str, default: int) -> int:
@@ -41,7 +43,7 @@ class Config:
 
     @property
     def settings_path(self) -> Path:
-        """The interface language."""
+        """What is chosen in the interface: the language and the daily limit."""
         return self.home / "settings.json"
 
     @property
@@ -69,3 +71,26 @@ def ensure_home(config: Config) -> None:
     config.home.chmod(0o700)
     config.exports_dir.mkdir(exist_ok=True)
     config.sessions_dir.mkdir(mode=0o700, exist_ok=True)
+
+
+# Requests one account makes per day before a search waits for the next one. Instagram publishes no
+# safe number; this is a cautious guess, changed on the Accounts page.
+DEFAULT_DAILY_LIMIT = 200
+
+
+def read_settings(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_setting(path: Path, key: str, value: Any) -> None:
+    path.write_text(json.dumps(read_settings(path) | {key: value}))
+
+
+def daily_limit(config: Config) -> int:
+    """0 means no limit."""
+    value = read_settings(config.settings_path).get("daily_limit", DEFAULT_DAILY_LIMIT)
+    return max(0, value) if isinstance(value, int) else DEFAULT_DAILY_LIMIT

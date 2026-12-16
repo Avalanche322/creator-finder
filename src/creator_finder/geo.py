@@ -47,16 +47,24 @@ class LocalScore:
         return "; ".join(self.reasons)
 
 
-def local_score(profile: Profile, posts_here: list[Post], area: GeoArea) -> LocalScore:
+def is_country(name: str, area: GeoArea) -> bool:
+    """Exact: "India" must not match "Indiana", a country name is a whole value here."""
+    return normalize(name) in {normalize(n) for n in area.country_names}
+
+
+def local_score(
+    profile: Profile, posts_here: list[Post], area: GeoArea, *, trust_geotag: bool = False
+) -> LocalScore:
     """0..4. Instagram's own "account based in" decides when the author shares it: 3 for a chosen
     country (+1 when a chosen city shows in the profile, bio or 2+ posts), 0 for any other
     country, whatever the bio says. Without it, the older signals: 2+ posts at the chosen places
     (1), the profile's city (2, or 1 for the country; 2 when no cities were chosen), the city or
-    country in the bio (1). A single post at a city is often a visit.
+    country in the bio (1). A single post at a city is often a visit, so it does not count, except
+    with `trust_geotag`: for authors found by a hashtag, one post geotagged there is enough. In two
+    real searches all 18 such authors were based in the chosen countries.
     """
     if profile.account_country:
-        # Exact: "India" must not match "Indiana", a country name is a whole value here.
-        if normalize(profile.account_country) not in {normalize(n) for n in area.country_names}:
+        if not is_country(profile.account_country, area):
             return LocalScore(score=0, reasons=[t("local.based", place=profile.account_country)])
         reasons = [t("local.based", place=profile.account_country)]
         city = area.city_names and (
@@ -76,6 +84,7 @@ def local_score(profile: Profile, posts_here: list[Post], area: GeoArea) -> Loca
         score += 1
         reasons.append(t("local.posts", posts=count(len(posts_here), "posts")))
     elif posts_here:
+        score += trust_geotag
         reasons.append(t("local.posts", posts=count(1, "posts")))
 
     if city := mentions_any(profile.city_name, area.city_names):

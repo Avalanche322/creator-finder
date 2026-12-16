@@ -14,6 +14,7 @@ SearchKind = Literal["combo", "tags", "geo", "keywords", "similar"]
 class Author:
     pk: str
     username: str
+    full_name: str = ""  # when the answer that named the author had it
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,15 @@ class Post:
     is_reel: bool = False
     place_pk: str | None = None
     place_name: str | None = None
+    caption: str = ""
+
+
+@dataclass(frozen=True)
+class About:
+    """Instagram's "About this account" screen."""
+
+    country: str = ""  # English name; "" when the author does not share it
+    joined: str = ""  # "June 2014"
 
 
 @dataclass(frozen=True)

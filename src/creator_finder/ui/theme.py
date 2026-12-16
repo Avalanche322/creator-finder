@@ -116,7 +116,7 @@ body { font-size: var(--cf-text-size); -webkit-font-smoothing: antialiased; }
 .cf-pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .cf-pill.done { background: var(--cf-sage-soft); color: #42624A; }
 .cf-pill.running { background: var(--cf-primary-soft); color: var(--cf-primary-ink); }
-.cf-pill.stopped, .cf-pill.paused, .cf-pill.demo { background: var(--cf-honey-soft); color: var(--cf-honey); }
+.cf-pill.stopped, .cf-pill.paused, .cf-pill.waiting, .cf-pill.demo { background: var(--cf-honey-soft); color: var(--cf-honey); }
 .cf-pill.blocked, .cf-pill.error { background: var(--cf-brick-soft); color: var(--cf-brick); }
 .cf-pill.new { background: var(--cf-sunken); color: var(--cf-muted); }
 .cf-pill.demo::before { display: none; }
