@@ -1,29 +1,35 @@
 """Errors a source can raise. Each one stops the run and keeps its progress."""
 
+from .i18n import pack, t
+
 
 class SourceError(Exception):
     """Instagram refused or failed a request; the run stops and can be continued later."""
 
-    hint = "Спробуй продовжити пізніше."
+    hint_key = "error.default"  # what the user can do about it
 
 
 class NeedsVerification(SourceError):
-    hint = (
-        "Instagram просить підтвердити, що це ти. Відкрий застосунок Instagram на телефоні "
-        "під цим акаунтом, пройди перевірку, зачекай кілька годин і продовж пошук."
-    )
+    hint_key = "error.verification"
 
 
 class RateLimited(SourceError):
-    hint = "Instagram просить зачекати. Продовж пошук через кілька годин; не запускай його відразу."
+    hint_key = "error.rate"
 
 
 class SessionExpired(SourceError):
-    hint = "Сесія закінчилась. Увійди знову в терміналі: just login"
+    hint_key = "error.session"
 
 
 class NotLoggedIn(SourceError):
-    hint = (
-        "Немає активного акаунта Instagram. Увійди в терміналі (just login) "
-        "або увімкни акаунт на сторінці «Акаунти»."
-    )
+    hint_key = "error.not_logged_in"
+
+
+def explain(e: Exception) -> str:
+    """The error for the user, in the current language."""
+    return t(e.hint_key) if isinstance(e, SourceError) else str(e) or type(e).__name__
+
+
+def stored(e: Exception) -> str:
+    """The same, to keep in the database."""
+    return pack(e.hint_key) if isinstance(e, SourceError) else explain(e)

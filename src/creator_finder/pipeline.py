@@ -12,7 +12,9 @@ from datetime import datetime
 from .config import Config
 from .errors import SourceError
 from .geo import GeoArea, local_score, mentions_any
+from .i18n import count, pack, t, unpack
 from .models import Filters, Post, Profile
+from .regions import shown_match
 from .searches import Step, plan_steps
 from .searches import geo as geo_search
 from .source import CreatorSource, TransientError
@@ -64,7 +66,7 @@ class Control:
 
 @dataclass
 class Progress:
-    stage: str = "Підготовка"
+    stage: str = "prepare"  # prepare, collect or profiles
     steps_done: int = 0
     steps_total: int = 0
     candidates: int = 0
@@ -143,14 +145,14 @@ class Worker:
     def request[T](self, what: str, call: Callable[[CreatorSource], T]) -> T | None:
         """One request. None when it failed for an unclear reason; too many of those in a row
         for this account, or any refusal by Instagram, is raised."""
-        self.control.checkpoint(lambda: self.say("Пауза"))
+        self.control.checkpoint(lambda: self.say(t("log.pause")))
         if self.queue and self.queue.halted:
             raise Stopped
         try:
             result = call(self.source)
         except TransientError as e:
             self.errors += 1
-            self.say(f"Не вдалося ({what}): {e}")
+            self.say(t("log.failed", what=what, error=e))
             if self.errors >= MAX_TRANSIENT_ERRORS:
                 raise
             return None
@@ -218,44 +220,41 @@ def run_search(
     workers = [Worker(name, s, control, progress, shared=len(sources) > 1) for name, s in sources.items()]
     if len(workers) > 1:
         progress.by_account = {w.name: 0 for w in workers}
-        progress.say(f"Акаунтів у роботі {len(workers)}: {', '.join(w.name for w in workers)}")
+        progress.say(t("log.accounts", n=len(workers), names=", ".join(w.name for w in workers)))
     try:
         _collect(search, store, workers, progress)
         _fetch_profiles(search, store, workers, config, progress)
-        found = len(build_rows(store, store.get_search(search_id) or search))
-        store.set_status(search_id, "done", f"Готово: {found} креаторів з профілями.")
-        progress.say("Готово")
+        store.set_status(search_id, "done")
+        progress.say(t("log.done"))
     except Stopped:
-        store.set_status(search_id, "stopped", "Зупинено. Можна продовжити з того ж місця.")
-        progress.say("Зупинено")
+        store.set_status(search_id, "stopped", pack("stop.by_user"))
+        progress.say(t("log.stopped"))
     except AccountFailed as e:
         status, message = _failure(e)
         store.set_status(search_id, status, message)
-        progress.say(f"Зупинено: {type(e.cause).__name__}. {message}")
+        progress.say(t("log.stopped_why", kind=type(e.cause).__name__, message=unpack(message)))
         if status == "error":
             raise
     except Exception as e:  # keep the app alive and the reason visible
         store.set_status(search_id, "error", f"{type(e).__name__}: {e}")
-        progress.say(f"Помилка: {type(e).__name__}: {e}")
+        progress.say(t("log.error", error=f"{type(e).__name__}: {e}"))
         raise
     finally:
         progress.finished = True
 
 
 def _failure(e: AccountFailed) -> tuple[str, str]:
-    """The search's status and what to tell the user, naming the account when there are several."""
+    """The search's status and what to tell the user (a text to store), naming the account when
+    there are several."""
     status = "blocked"
     if isinstance(e.cause, TransientError):
-        message = (
-            f"{MAX_TRANSIENT_ERRORS} запити поспіль не вдались, останній: {e.cause}. "
-            "Продовж пошук; якщо зупиняється так само, це не обмеження акаунта, а помилка запиту."
-        )
+        message = pack("stop.transient", n=MAX_TRANSIENT_ERRORS, error=str(e.cause))
     elif isinstance(e.cause, SourceError):
-        message = e.cause.hint
+        message = pack(e.cause.hint_key)
     else:
         status, message = "error", f"{type(e.cause).__name__}: {e.cause}"
     if e.worker.shared:
-        message = f"@{e.worker.name}: {message} Решту акаунтів теж зупинено, щоб не ризикувати ними."
+        message = pack("stop.one_of_several", name=e.worker.name, message=message)
     return status, message
 
 
@@ -266,12 +265,12 @@ def _collect(search: SearchRecord, store: Store, workers: list[Worker], progress
         unique.setdefault(step.key, step)
     steps = list(unique.values())
     left = [s for s in steps if not store.step_done(search.id, s.key)]
-    progress.stage = "Збір кандидатів"
+    progress.stage = "collect"
     progress.steps_total = len(steps)
     progress.steps_done = len(steps) - len(left)
 
     def collect(worker: Worker, step: Step) -> bool:
-        worker.say(f"Шукаю: {step.label}")
+        worker.say(t("log.searching", step=step.label))
         hits = worker.request(step.label, step.run)
         if hits is None:
             return False
@@ -280,7 +279,8 @@ def _collect(search: SearchRecord, store: Store, workers: list[Worker], progress
         with progress.lock:
             progress.steps_done += 1
         progress.candidates = len(store.candidates(search.id))
-        worker.say(f"{step.label}: {len(hits)} знахідок, кандидатів усього {progress.candidates}")
+        found = count(len(hits), "hits")
+        worker.say(t("log.found", step=step.label, hits=found, total=progress.candidates))
         return True
 
     _share(workers, WorkQueue(left), collect)
@@ -304,7 +304,7 @@ def _fetch_profiles(
         # Profiles cost a request each: authors with a post geotagged in the chosen places go first.
         located = {pk for pk, posts in found_posts.items() if _in_area(posts, area)}
         candidates.sort(key=lambda c: c.pk not in located)  # stable: keeps the hit order inside
-    progress.stage = "Профілі"
+    progress.stage = "profiles"
     progress.candidates = len(candidates)
     progress.profiles_total = min(limit, len(candidates))
     progress.profiles_done = 0
@@ -315,37 +315,44 @@ def _fetch_profiles(
         fresh, profile = store.cached_profile(pk, config.profile_max_age_days)
         if not fresh:
             failed = worker.errors
-            profile = worker.request(f"{name}, профіль", lambda s: s.profile(pk))
+            profile = worker.request(t("log.profile", name=name), lambda s: s.profile(pk))
             if worker.errors > failed:
                 return False  # not saved: the next run asks again
             store.save_profile(pk, profile)
             progress.fetched_today = store.profiles_fetched_since(start_of_today())
             with progress.lock:
                 progress.by_account[worker.name] = progress.by_account.get(worker.name, 0) + 1
-            worker.say(f"{name}: {profile.followers} підписників" if profile else f"{name}: немає профілю")
+            if profile:
+                worker.say(f"{name}: {count(profile.followers, 'followers')}")
+            else:
+                worker.say(t("log.no_profile", name=name))
         if profile is None or (f.exclude_private and profile.is_private):
             return False
         if not _followers_ok(profile.followers, f):
-            worker.say(f"{name}: пропуск, {profile.followers} підписників")
+            worker.say(t("log.skip_followers", name=name, followers=count(profile.followers, "followers")))
             return False
         if area is not None:
             if not profile.about_checked:
-                about = worker.request(f"{name}, «Про акаунт»", lambda s: s.about(pk))
+                about = worker.request(t("log.about", name=name), lambda s: s.about(pk))
                 if about is not None:
                     profile = replace(
                         profile, account_country=about.country, joined=about.joined, about_checked=True
                     )
                     store.save_profile(pk, profile)
-                    worker.say(f"{name}: акаунт з {about.country or '— (не вказано)'}")
+                    worker.say(t("log.based", name=name, country=about.country or t("log.country_hidden")))
             local = local_score(profile, at_places.get(pk, []), area)
             if f.min_local_score is not None and local.score < f.min_local_score:
-                worker.say(f"{name}: пропуск, не з вибраних місць ({local.reason or 'нема ознак'})")
+                worker.say(t("log.skip_place", name=name, reason=local.reason or t("log.no_signs")))
                 return False
         reels_found = sum(p.is_reel for p in found_posts.get(pk, []))
         if fetch_recent and reels_found < 3 and not store.has_recent_posts(pk):
-            recent = worker.request(f"{name}, reels", lambda s: s.recent_reels(pk, RECENT_POSTS_AMOUNT))
+            recent = worker.request(
+                t("log.reels", name=name), lambda s: s.recent_reels(pk, RECENT_POSTS_AMOUNT)
+            )
             if recent == []:  # no reels at all: its posts then
-                recent = worker.request(f"{name}, пости", lambda s: s.recent_posts(pk, RECENT_POSTS_AMOUNT))
+                recent = worker.request(
+                    t("log.posts", name=name), lambda s: s.recent_posts(pk, RECENT_POSTS_AMOUNT)
+                )
             if recent:
                 store.save_recent_posts(pk, recent)
         with progress.lock:
@@ -543,7 +550,7 @@ def _row(
         account_country=profile.account_country,
         joined=profile.joined,
         found_via=found_via,
-        matched=", ".join(matched),
+        matched=", ".join(shown_match(m) for m in matched),
         posts_found=posts_found,
         reels_counted=m.reels,
         avg_likes=m.avg_likes,

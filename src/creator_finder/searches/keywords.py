@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..i18n import t
 from ..models import Hit
 from ..source import CreatorSource
 from . import Step
@@ -22,12 +23,12 @@ def steps(params: dict[str, Any]) -> list[Step]:
             def run_accounts(source: CreatorSource, word: str = word) -> list[Hit]:
                 return [Hit(author=a, matched=f"«{word}»") for a in source.search_accounts(word)]
 
-            result.append(Step(key=f"accounts:{word}", label=f"акаунти «{word}»", run=run_accounts))
+            result.append(Step(key=f"accounts:{word}", label=t("step.accounts", word=word), run=run_accounts))
         if params.get("posts", True):
 
             def run_posts(source: CreatorSource, word: str = word) -> list[Hit]:
                 posts = source.search_posts(word, amount)
                 return [Hit(author=p.author, matched=f"«{word}»", post=p) for p in posts]
 
-            result.append(Step(key=f"posts:{word}", label=f"пости «{word}»", run=run_posts))
+            result.append(Step(key=f"posts:{word}", label=t("step.posts", word=word), run=run_posts))
     return result

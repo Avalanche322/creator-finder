@@ -8,9 +8,12 @@ from datetime import datetime
 
 from nicegui import ui
 
+from ..errors import explain, stored
 from ..export import to_csv
+from ..i18n import count, number, t, unpack
 from ..pipeline import CreatorRow, apply_filters, build_rows, has_area
-from .common import KIND, KIND_ICON, get_app, layout, notice, panel, pill, stat, when
+from ..titles import search_title, title_for
+from .common import KIND_ICON, get_app, layout, notice, panel, pill, stat, when
 
 MAX_SEEDS = 10  # suggested accounts are one request per chosen creator
 
@@ -18,38 +21,38 @@ MAX_SEEDS = 10  # suggested accounts are one request per chosen creator
 def _columns(local: bool) -> list[dict]:
     num = {"type": "numericColumn", "filter": "agNumberColumnFilter"}
     cols = [
-        {"headerName": "Креатор", "field": "link", "pinned": "left", "width": 190},
-        {"headerName": "Імʼя", "field": "full_name", "width": 160},
-        {"headerName": "Підписники", "field": "followers", "width": 120, **num},
-        {"headerName": "Медіана переглядів reels", "field": "median_views", "width": 130, **num},
-        {"headerName": "Перегляди / підписники", "field": "views_to_followers", "width": 120, **num},
+        {"headerName": t("col.link"), "field": "link", "pinned": "left", "width": 190},
+        {"headerName": t("col.full_name"), "field": "full_name", "width": 160},
+        {"headerName": t("col.followers"), "field": "followers", "width": 120, **num},
+        {"headerName": t("col.median_views"), "field": "median_views", "width": 130, **num},
+        {"headerName": t("col.views_to_followers"), "field": "views_to_followers", "width": 120, **num},
         {
-            "headerName": "ER, %",
+            "headerName": t("col.engagement_rate"),
             "field": "engagement_rate",
             "width": 90,
-            "headerTooltip": "(лайки + коментарі) / підписники; з reels, якщо вони є",
+            "headerTooltip": t("col.engagement_rate_tip"),
             **num,
         },
-        {"headerName": "Reels у метриках", "field": "reels_counted", "width": 110, **num},
-        {"headerName": "Сер. лайки", "field": "avg_likes", "width": 100, **num},
-        {"headerName": "Постів знайдено", "field": "posts_found", "width": 100, **num},
-        {"headerName": "Де знайдено", "field": "matched", "width": 200},
-        {"headerName": "Країна акаунта", "field": "account_country", "width": 140},
-        {"headerName": "На Instagram з", "field": "joined", "width": 120},
+        {"headerName": t("col.reels_counted"), "field": "reels_counted", "width": 110, **num},
+        {"headerName": t("col.avg_likes"), "field": "avg_likes", "width": 100, **num},
+        {"headerName": t("col.posts_found"), "field": "posts_found", "width": 100, **num},
+        {"headerName": t("col.matched"), "field": "matched", "width": 200},
+        {"headerName": t("col.account_country"), "field": "account_country", "width": 140},
+        {"headerName": t("col.joined"), "field": "joined", "width": 120},
     ]
     if local:
         cols += [
-            {"headerName": "Локальність", "field": "local_score", "width": 110, **num},
-            {"headerName": "Чому локальний", "field": "local_reason", "width": 260},
+            {"headerName": t("col.local_score"), "field": "local_score", "width": 110, **num},
+            {"headerName": t("col.local_reason"), "field": "local_reason", "width": 260},
         ]
     cols += [
-        {"headerName": "Категорія", "field": "category", "width": 130},
-        {"headerName": "Місто", "field": "city_name", "width": 110},
-        {"headerName": "Email", "field": "public_email", "width": 180},
-        {"headerName": "Телефон", "field": "public_phone", "width": 140},
-        {"headerName": "Сайт", "field": "external_url", "width": 180},
-        {"headerName": "Біо", "field": "biography", "width": 320, "tooltipField": "biography"},
-        {"headerName": "Останній пост", "field": "last_post_at", "width": 120},
+        {"headerName": t("col.category"), "field": "category", "width": 130},
+        {"headerName": t("col.city_name"), "field": "city_name", "width": 110},
+        {"headerName": t("col.public_email"), "field": "public_email", "width": 180},
+        {"headerName": t("col.public_phone"), "field": "public_phone", "width": 140},
+        {"headerName": t("col.external_url"), "field": "external_url", "width": 180},
+        {"headerName": t("col.biography"), "field": "biography", "width": 320, "tooltipField": "biography"},
+        {"headerName": t("col.last_post_at"), "field": "last_post_at", "width": 120},
     ]
     return cols
 
@@ -67,19 +70,19 @@ def _grid_row(r: CreatorRow) -> dict:
 def search_page(search_id: int) -> None:
     app = get_app()
     search = app.store.get_search(search_id)
-    layout(f"Пошук #{search_id}")
+    layout(t("nav.running", id=search_id))
     if search is None:
         with panel():
-            notice("info", "Такого пошуку немає. Можливо, його видалили.")
-            ui.button("До історії", icon="history", on_click=lambda: ui.navigate.to("/history"))
+            notice("info", t("results.missing"))
+            ui.button(t("results.to_history"), icon="history", on_click=lambda: ui.navigate.to("/history"))
         return
     local = has_area(search)
 
     with ui.column().classes("gap-1"):
         with ui.row().classes("items-center gap-2 cf-hint"):
             ui.icon(KIND_ICON.get(search.kind, "search"), size="18px")
-            ui.label(f"{KIND.get(search.kind, search.kind)} · {when(search.created_at)} · #{search_id}")
-        ui.label(search.title).classes("cf-title")
+            ui.label(f"{t(f'kind.{search.kind}')} · {when(search.created_at)} · #{search_id}")
+        ui.label(search_title(search)).classes("cf-title")
 
     @ui.refreshable
     def status_block() -> None:
@@ -92,15 +95,17 @@ def search_page(search_id: int) -> None:
             return
         found = len(shown["all"])
         if record.status == "done":
-            notice("ok", f"Готово: {found} креаторів з профілями.")
+            notice("ok", t("results.done", creators=count(found, "creators")))
             return
         kind = {"blocked": "bad", "error": "bad"}.get(record.status, "warn")
-        text = record.message or ("Пошук ще не запускався." if record.status == "new" else "Пошук зупинено.")
+        text = unpack(record.message) or t(
+            "results.never_run" if record.status == "new" else "results.stopped"
+        )
         with ui.row().classes("w-full items-center gap-3 no-wrap"):
             with ui.element("div").classes("grow min-w-0"):
                 notice(kind, text)
-            ui.button("Продовжити пошук", icon="play_arrow", on_click=resume).tooltip(
-                "З того ж місця; уже зібране повторно не запитується"
+            ui.button(t("results.continue"), icon="play_arrow", on_click=resume).tooltip(
+                t("results.continue_tip")
             )
 
     def _running_panel(job) -> None:
@@ -108,28 +113,30 @@ def search_page(search_id: int) -> None:
         with panel():
             with ui.row().classes("w-full items-center gap-3"):
                 pill("paused" if paused else "running")
-                ui.label(p.stage).classes("cf-h")
+                ui.label(t(f"stage.{p.stage}")).classes("cf-h")
                 ui.space()
                 if paused:
-                    ui.button("Продовжити", icon="play_arrow", on_click=lambda: _act(job.control.resume))
-                else:
-                    ui.button("Пауза", icon="pause", on_click=lambda: _act(job.control.pause)).props(
-                        "outline color=grey-9"
+                    ui.button(
+                        t("results.resume"), icon="play_arrow", on_click=lambda: _act(job.control.resume)
                     )
-                ui.button("Стоп", icon="stop", on_click=lambda: _act(job.control.stop)).props(
+                else:
+                    ui.button(
+                        t("results.pause"), icon="pause", on_click=lambda: _act(job.control.pause)
+                    ).props("outline color=grey-9")
+                ui.button(t("results.stop"), icon="stop", on_click=lambda: _act(job.control.stop)).props(
                     "outline color=negative"
                 )
-            profiles = p.stage == "Профілі"
+            profiles = p.stage == "profiles"
             done, total = (p.profiles_done, p.profiles_total) if profiles else (p.steps_done, p.steps_total)
             ui.linear_progress(done / max(total, 1), show_value=False)
             with ui.element("div").classes("cf-stats"):
-                stat(f"{p.steps_done} / {p.steps_total}", "кроків збору")
-                stat(p.candidates, "кандидатів")
-                stat(f"{p.profiles_done} / {p.profiles_total}", "профілів")
-                stat(p.fetched_today, "профілів запитано сьогодні")
+                stat(f"{p.steps_done} / {p.steps_total}", t("results.steps"))
+                stat(p.candidates, t("results.candidates"))
+                stat(f"{p.profiles_done} / {p.profiles_total}", t("results.profiles"))
+                stat(p.fetched_today, t("results.today"))
             if len(p.by_account) > 1:
                 shares = " · ".join(f"@{name}: {n}" for name, n in p.by_account.items())
-                ui.label(f"Запитано профілів: {shares}").classes("cf-hint")
+                ui.label(t("results.by_account", shares=shares)).classes("cf-hint")
 
     def _act(action) -> None:
         action()
@@ -139,7 +146,7 @@ def search_page(search_id: int) -> None:
         try:
             app.start(search_id)
         except Exception as e:
-            ui.notify(getattr(e, "hint", str(e)), type="negative", multi_line=True)
+            ui.notify(explain(e), type="negative", multi_line=True)
             return
         status_block.refresh()
 
@@ -148,7 +155,7 @@ def search_page(search_id: int) -> None:
 
     # The journal lives outside the block that is rebuilt every second, so it stays open and
     # keeps its scroll position; new lines are appended.
-    with ui.expansion("Журнал", icon="receipt_long", value=False).classes(
+    with ui.expansion(t("results.journal"), icon="receipt_long", value=False).classes(
         "cf-panel cf-expansion w-full"
     ) as journal:
         log = ui.log(max_lines=300).classes("cf-log w-full h-56")
@@ -176,12 +183,12 @@ def search_page(search_id: int) -> None:
                 refresh_rows(save=True)
 
             ui.switch(
-                "Лише з вибраних місць",
+                t("results.local_only"),
                 value=bool(search.filters.min_local_score),
                 on_change=lambda e: set_local_only(bool(e.value)),
-            ).tooltip("Оцінка локальності ≥ 1")
+            ).tooltip(t("results.local_only_tip"))
         quick = (
-            ui.input("Пошук у таблиці", placeholder="нікнейм, імʼя, біо…")
+            ui.input(t("results.quick"), placeholder=t("results.quick_ph"))
             .props("clearable")
             .classes("cf-field-m")
             .on_value_change(
@@ -192,15 +199,15 @@ def search_page(search_id: int) -> None:
             ui.icon("search", size="18px")
         ui.space()
         ui.button(icon="refresh", on_click=lambda: refresh_rows()).props("flat round color=grey-8").tooltip(
-            "Оновити"
+            t("results.refresh")
         )
-        ui.button("Знайти схожих", icon="group_add", on_click=lambda: find_similar()).props(
+        ui.button(t("results.similar"), icon="group_add", on_click=lambda: find_similar()).props(
             "outline color=grey-9"
-        ).tooltip("Рекомендовані Instagram акаунти поруч з вибраними креаторами; ті самі місця й підписники")
-        ui.button("CSV: вибрані", icon="checklist", on_click=lambda: download(True)).props(
+        ).tooltip(t("results.similar_tip"))
+        ui.button(t("results.csv_selected"), icon="checklist", on_click=lambda: download(True)).props(
             "outline color=grey-9"
         )
-        ui.button("CSV: усі показані", icon="download", on_click=lambda: download(False))
+        ui.button(t("results.csv_all"), icon="download", on_click=lambda: download(False))
 
     grid = ui.aggrid(
         {
@@ -218,7 +225,7 @@ def search_page(search_id: int) -> None:
             "tooltipShowDelay": 300,
             "rowHeight": 40,
             "headerHeight": 40,
-            "overlayNoRowsTemplate": "Креатори зʼявляться тут, щойно завантажаться перші профілі",
+            "overlayNoRowsTemplate": t("results.grid_empty"),
         },
         html_columns=[0],
         theme="quartz",
@@ -236,12 +243,12 @@ def search_page(search_id: int) -> None:
         rows = apply_filters(all_rows, current)
         shown["rows"], shown["all"] = rows, all_rows
         counter.text = (
-            f"{len(rows)} креаторів"
+            count(len(rows), "creators")
             if len(rows) == len(all_rows)
-            else f"{len(rows)} з {len(all_rows)} креаторів"
+            else t("results.some_of", n=number(len(rows)), creators=count(len(all_rows), "creators"))
         )
         if all_rows and not rows:
-            grid.options["overlayNoRowsTemplate"] = "Фільтри відсіяли всіх. Послаб їх вище"
+            grid.options["overlayNoRowsTemplate"] = t("results.grid_filtered")
         grid.options["rowData"] = [_grid_row(r) for r in rows]
         grid.update()
 
@@ -249,26 +256,23 @@ def search_page(search_id: int) -> None:
         picked = {r["username"] for r in await grid.get_selected_rows()}
         seeds = [{"pk": r.pk, "username": r.username} for r in shown["rows"] if r.username in picked and r.pk]
         if not seeds:
-            ui.notify("Познач галочками креаторів, схожих на яких шукати.")
+            ui.notify(t("results.pick_seeds"))
             return
         if len(seeds) > MAX_SEEDS:
-            ui.notify(f"Не більше {MAX_SEEDS} за раз: кожен — окремий запит.", type="warning")
+            ui.notify(t("results.too_many_seeds", n=MAX_SEEDS), type="warning")
             return
         if app.running():
-            ui.notify("Інший пошук ще триває. Дочекайся або зупини його.", type="warning")
+            ui.notify(t("search.busy"), type="warning")
             return
         record = app.store.get_search(search_id) or search
         keep = ("countries", "targets", "profile_limit", "fetch_recent")
         params = {k: record.params[k] for k in keep if k in record.params} | {"seeds": seeds}
-        names = ", ".join(f"@{s['username']}" for s in seeds[:3]) + (
-            f" +{len(seeds) - 3}" if len(seeds) > 3 else ""
-        )
-        new_id = app.store.create_search("similar", f"Схожі на {names}", params, filters["value"])
+        new_id = app.store.create_search("similar", title_for("similar", params), params, filters["value"])
         try:
             app.start(new_id)
         except Exception as e:
-            app.store.set_status(new_id, "error", getattr(e, "hint", str(e)))
-            ui.notify(getattr(e, "hint", str(e)), type="negative")
+            app.store.set_status(new_id, "error", stored(e))
+            ui.notify(explain(e), type="negative")
             return
         ui.navigate.to(f"/search/{new_id}")
 
@@ -277,11 +281,11 @@ def search_page(search_id: int) -> None:
         if selected_only:
             picked = {r["username"] for r in await grid.get_selected_rows()}
             if not picked:
-                ui.notify("Познач рядки галочками зліва.")
+                ui.notify(t("results.tick_rows"))
                 return
             rows = [r for r in rows if r.username in picked]
         if not rows:
-            ui.notify("Немає кого вивантажувати.")
+            ui.notify(t("results.nothing_to_export"))
             return
         name = f"creators-{search_id}-{datetime.now():%Y%m%d-%H%M}.csv"
         ui.download.content(to_csv(rows), name, media_type="text/csv")

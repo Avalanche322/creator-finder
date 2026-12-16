@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from .config import Config, ensure_home, load_config
 from .errors import NotLoggedIn
+from .i18n import load_language, t
 from .pipeline import Control, Progress, run_search
 from .session import accounts, load_client, session_stamp
 from .source import CreatorSource, InstagrapiSource
@@ -31,6 +32,7 @@ class App:
     def __init__(self, config: Config | None = None, source: CreatorSource | None = None) -> None:
         self.config = config or load_config()
         ensure_home(self.config)
+        load_language(self.config.settings_path)
         self.store = Store(self.config.db_path)
         self._source = source  # a fixed source, for tests
         self._sources: dict[tuple[str, int], CreatorSource] = {}
@@ -67,7 +69,7 @@ class App:
     def start(self, search_id: int) -> Job:
         with self._lock:
             if self.running():
-                raise RuntimeError("Інший пошук ще триває")
+                raise RuntimeError(t("search.busy"))
             sources = self.sources()
             job = Job(search_id=search_id)
             job.thread = threading.Thread(

@@ -55,6 +55,10 @@ body { font-size: var(--cf-text-size); -webkit-font-smoothing: antialiased; }
             font-weight: 500; white-space: nowrap; transition: background .15s, color .15s; }
 .cf-nav a:hover { background: var(--cf-sunken); color: var(--cf-text); }
 .cf-nav a.active { background: var(--cf-primary-soft); color: var(--cf-primary-ink); }
+.cf-lang { background: var(--cf-sunken); border-radius: 999px; padding: 2px; flex-shrink: 0; }
+.cf-lang .q-btn { color: var(--cf-muted); border-radius: 999px; padding: 3px 10px; min-height: 28px;
+                  font-size: 12px; font-weight: 600; }
+.cf-lang .q-btn.active { background: var(--cf-surface); color: var(--cf-primary-ink); }
 .cf-running { color: var(--cf-primary-ink) !important; background: var(--cf-primary-soft);
               padding: 6px 12px; border-radius: 999px; font-weight: 600; text-decoration: none; }
 
@@ -215,8 +219,12 @@ a:focus-visible, .cf-mode:focus-visible, .q-btn:focus-visible { outline: 2px sol
   .nicegui-content { padding: 18px 14px 150px; }
   .cf-title { font-size: 23px; }
   .cf-modes { grid-template-columns: 1fr; }
-  .cf-nav a { padding: 6px 9px; font-size: 14px; }
+  .cf-nav a { padding: 6px 8px; font-size: 14px; }
+  .cf-header, .cf-header > a { gap: 8px !important; }
+  .cf-nav { gap: 0 !important; }
+  .cf-header .cf-running { display: none !important; }
   .cf-header .cf-pill.demo { display: none; }
+  .cf-lang .q-btn { padding: 3px 7px; }
   .cf-header { padding: 8px 12px !important; }
   .cf-field-s, .cf-field-m { width: calc(50% - 8px); }
 }

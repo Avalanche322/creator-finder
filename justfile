@@ -19,7 +19,7 @@ fmt:
     uv run ruff format .
     uv run ruff check --fix .
 
-# Log in to Instagram once in this terminal; the password is not stored
+# Log in to Instagram in this terminal, once per account; the password is not stored
 login:
     uv run creator-finder login
 

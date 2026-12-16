@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from creator_finder.config import Config
 from creator_finder.fake import FakeSource
+from creator_finder.i18n import unpack
 from creator_finder.models import Filters
 from creator_finder.pipeline import Control, Progress, apply_filters, build_rows, run_search
 from creator_finder.store import Store
@@ -68,7 +69,7 @@ def test_challenge_stops_and_continue_picks_up(store: Store, config: Config) -> 
 
     record = store.get_search(search_id)
     assert record.status == "blocked"
-    assert "підтвердити" in record.message
+    assert "підтвердити" in unpack(record.message)
     assert len(build_rows(store, record)) == 5
 
     resumed = FakeSource()

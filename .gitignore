@@ -8,6 +8,7 @@ __pycache__/
 session.json
 sessions/
 accounts.json
+settings.json
 *.db
 *.db-wal
 *.db-shm

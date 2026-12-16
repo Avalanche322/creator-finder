@@ -7,11 +7,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..i18n import t
 from ..models import Hit
 from ..source import CreatorSource
 from . import Step
-
-TAB_LABELS = {"top": "топ", "recent": "нові", "reels": "reels"}
 
 
 def normalize_tag(tag: str) -> str:
@@ -19,7 +18,7 @@ def normalize_tag(tag: str) -> str:
 
 
 def steps(params: dict[str, Any]) -> list[Step]:
-    tags = [t for t in dict.fromkeys(normalize_tag(t) for t in params["tags"]) if t]
+    tags = [tag for tag in dict.fromkeys(normalize_tag(tag) for tag in params["tags"]) if tag]
     tabs = params.get("tabs") or ["top", "recent"]
     amount = int(params.get("amount", 50))
     result = []
@@ -30,5 +29,5 @@ def steps(params: dict[str, Any]) -> list[Step]:
                 posts = source.hashtag_posts(tag, tab, amount)  # type: ignore[arg-type]
                 return [Hit(author=p.author, matched=f"#{tag}", post=p) for p in posts]
 
-            result.append(Step(key=f"tag:{tag}:{tab}", label=f"#{tag} ({TAB_LABELS[tab]})", run=run))
+            result.append(Step(key=f"tag:{tag}:{tab}", label=f"#{tag} ({t(f'tab.{tab}')})", run=run))
     return result

@@ -40,6 +40,11 @@ class Config:
         return self.home / "accounts.json"
 
     @property
+    def settings_path(self) -> Path:
+        """The interface language."""
+        return self.home / "settings.json"
+
+    @property
     def db_path(self) -> Path:
         return self.home / "data.db"
 

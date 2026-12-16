@@ -13,20 +13,21 @@ from dataclasses import replace
 from typing import Any
 
 from ..geo import GeoArea, normalize
+from ..i18n import t
 from ..models import Hit, Place
 from ..regions import BY_CODE, Country, city_names, point_in
 from ..source import CreatorSource
 from . import Step
 
-TAB_LABELS = {"top": "топ", "recent": "нові"}
+TABS = ("top", "recent")
 
 
 def _targets(params: dict[str, Any]) -> list[tuple[Country, str]]:
     result = []
-    for t in params.get("targets", []):
-        country = BY_CODE.get(t["country"])
-        if country and t.get("city", "").strip():
-            result.append((country, t["city"].strip()))
+    for target in params.get("targets", []):
+        country = BY_CODE.get(target["country"])
+        if country and target.get("city", "").strip():
+            result.append((country, target["city"].strip()))
     return list(dict.fromkeys(result))
 
 
@@ -82,22 +83,22 @@ def _read_place(source: CreatorSource, place: Place, tabs: list[str], amount: in
 
 
 def steps(params: dict[str, Any]) -> list[Step]:
-    tabs = [t for t in (params.get("tabs") or ["top", "recent"]) if t in TAB_LABELS]
+    tabs = [tab for tab in (params.get("tabs") or TABS) if tab in TABS]
     amount = int(params.get("amount", 50))
-    tab_text = ", ".join(TAB_LABELS[t] for t in tabs)
+    tab_text = ", ".join(t(f"tab.{tab}") for tab in tabs)
     result = []
     for country in _countries(params):
-        label = f"{country.flag} {country.label}"
 
-        def run_country(source: CreatorSource, country: Country = country, label: str = label) -> list[Hit]:
+        def run_country(source: CreatorSource, country: Country = country) -> list[Hit]:
             place = None
             for name in country.names[:2]:  # "Mexico", then "México"
                 place = best_country_place(source.find_places(name, point_in(country)), country)
                 if place:
                     break
-            return _read_place(source, place, tabs, amount, label) if place else []
+            return _read_place(source, place, tabs, amount, country.stored_label) if place else []
 
-        result.append(Step(key=f"country:{country.code}", label=f"{label} ({tab_text})", run=run_country))
+        label = f"{country.flag} {country.label} ({tab_text})"
+        result.append(Step(key=f"country:{country.code}", label=label, run=run_country))
     for country, city in _targets(params):
         label = f"{country.flag} {city}"
 

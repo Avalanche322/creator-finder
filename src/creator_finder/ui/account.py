@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from nicegui import ui
 
+from ..i18n import count, t
 from ..pipeline import start_of_today
 from ..session import Account, accounts, logout, set_enabled
 from .common import get_app, layout, notice, page_title, panel, stat
@@ -12,25 +13,24 @@ from .common import get_app, layout, notice, page_title, panel, stat
 @ui.page("/account")
 def account_page() -> None:
     app = get_app()
-    layout("Акаунти", active="account")
+    layout(t("nav.account"), active="account")
     config = app.config
-    page_title("Акаунти Instagram", "Увімкнені акаунти ділять між собою роботу одного пошуку.")
+    page_title(t("account.title"), t("account.subtitle"))
 
     @ui.refreshable
     def account_list() -> None:
         found = accounts(config)
         active = sum(a.enabled for a in found)
         if not found:
-            notice("info", "Акаунтів немає. Увійди в терміналі, щоб пароль не проходив через сторінку.")
+            notice("info", t("account.none"))
         for account in found:
             account_row(account)
         if found and not active:
-            notice("warn", "Усі акаунти вимкнені: пошук не запуститься.")
+            notice("warn", t("account.all_off"))
         elif active > 1:
             notice(
                 "warn",
-                "Усі акаунти працюють з однієї мережі, тож Instagram може повʼязати їх і обмежити разом. "
-                "Якщо він зупинить один, програма зупинить усі.",
+                t("account.same_network"),
             )
 
     def account_row(account: Account) -> None:
@@ -40,17 +40,19 @@ def account_page() -> None:
             set_enabled(config, name, on)
             account_list.refresh()
             if app.running():
-                ui.notify("Зміна подіє з наступного запуску пошуку.")
+                ui.notify(t("account.next_run"))
 
         async def leave() -> None:
             if app.running():
-                ui.notify("Спершу зупини пошук.", type="warning")
+                ui.notify(t("account.stop_first"), type="warning")
                 return
             with ui.dialog() as dialog, ui.card():
-                ui.label(f"Видалити сесію @{name}? Щоб повернути акаунт, треба буде увійти знову.")
+                ui.label(t("account.confirm_logout", name=name))
                 with ui.row().classes("w-full justify-end"):
-                    ui.button("Скасувати", on_click=lambda: dialog.submit(False)).props("flat")
-                    ui.button("Вийти", on_click=lambda: dialog.submit(True)).props("color=negative")
+                    ui.button(t("cancel"), on_click=lambda: dialog.submit(False)).props("flat")
+                    ui.button(t("account.logout"), on_click=lambda: dialog.submit(True)).props(
+                        "color=negative"
+                    )
             if await dialog:
                 logout(config, name)
                 account_list.refresh()
@@ -60,30 +62,30 @@ def account_page() -> None:
                 ui.icon("person", size="22px")
             with ui.column().classes("gap-0 grow min-w-0"):
                 ui.label(f"@{name}").classes("cf-h truncate")
-                ui.label("бере участь у пошуку" if account.enabled else "вимкнено").classes("cf-hint")
+                ui.label(t("account.on" if account.enabled else "account.off")).classes("cf-hint")
             ui.switch(value=account.enabled, on_change=lambda e: switch(bool(e.value))).props(
-                f'aria-label="Використовувати @{name} у пошуку"'
+                f'aria-label="{t("account.switch", name=name)}"'
             )
             if not config.fake:
                 ui.button(icon="logout", on_click=leave).props(
-                    f'flat round color=negative aria-label="Вийти з @{name}"'
-                ).tooltip("Вийти")
+                    f'flat round color=negative aria-label="{t("account.logout_of", name=name)}"'
+                ).tooltip(t("account.logout"))
 
-    with panel("Хто працює"):
+    with panel(t("account.who")):
         if config.fake:
-            notice("warn", "Демо-режим: дані вигадані, до Instagram запитів немає.", icon="science")
+            notice("warn", t("account.demo"), icon="science")
         account_list()
 
     if not config.fake:
-        with panel("Додати акаунт"):
+        with panel(t("account.add")):
             ui.code("cd ~/Projects/creator-finder && just login", language="bash").classes("w-full")
-            ui.label(
-                "Запускай по разу для кожного акаунта, попередні лишаються. Пароль і код 2FA не "
-                "зберігаються, лише сесія. Після входу онови цю сторінку. Бери окремі акаунти, не основний."
-            ).classes("cf-hint")
+            ui.label(t("account.add_hint")).classes("cf-hint")
 
     used = app.store.profiles_fetched_since(start_of_today())
-    with panel("Активність"), ui.element("div").classes("cf-stats"):
-        stat(used, "профілів запитано сьогодні")
-        stat(f"{config.delay_min:g}–{config.delay_max:g} с", "пауза між запитами акаунта")
-        stat(f"{config.profile_max_age_days} днів", "профілі в кеші")
+    with panel(t("account.activity")), ui.element("div").classes("cf-stats"):
+        stat(used, t("results.today"))
+        stat(
+            t("account.seconds", low=f"{config.delay_min:g}", high=f"{config.delay_max:g}"),
+            t("account.pause"),
+        )
+        stat(count(config.profile_max_age_days, "days"), t("account.cache"))

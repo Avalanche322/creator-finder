@@ -9,6 +9,7 @@ from creator_finder.app import App
 from creator_finder.config import Config
 from creator_finder.errors import NotLoggedIn
 from creator_finder.fake import FakeSource
+from creator_finder.i18n import unpack
 from creator_finder.models import Filters
 from creator_finder.pipeline import Control, Progress, apply_filters, build_rows, run_search
 from creator_finder.session import Account, accounts, logout, set_enabled
@@ -103,7 +104,8 @@ def test_one_refused_account_stops_all_and_the_search_continues_later(store: Sto
 
     record = store.get_search(search_id)
     assert record.status == "blocked"
-    assert record.message.startswith("@b: ") and "підтвердити" in record.message
+    message = unpack(record.message)
+    assert message.startswith("@b: ") and "підтвердити" in message
     assert len(_asked(a, "profile")) < 10  # not carried on alone
 
     _run(store, {"a": FakeSource()}, config, search_id)

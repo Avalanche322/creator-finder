@@ -6,28 +6,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 
+from nicegui import app as web
 from nicegui import ui
 
 from ..app import App
+from ..i18n import LANGUAGES, language, save_language, t
 
 _app: App | None = None
 
-STATUS = {
-    "new": "Новий",
-    "running": "Триває",
-    "paused": "Пауза",
-    "done": "Готово",
-    "stopped": "Зупинено",
-    "blocked": "Instagram зупинив",
-    "error": "Помилка",
-}
-KIND = {
-    "combo": "Пошук",
-    "tags": "Теги",
-    "geo": "Геолокація",
-    "keywords": "Ключові слова",
-    "similar": "Схожі",
-}
 KIND_ICON = {
     "combo": "travel_explore",
     "tags": "tag",
@@ -36,7 +22,8 @@ KIND_ICON = {
     "similar": "group_add",
 }
 
-_NAV = (("search", "Пошук", "/"), ("history", "Історія", "/history"), ("account", "Акаунти", "/account"))
+_NAV = (("search", "/"), ("history", "/history"), ("account", "/account"))
+_SHORT = {"uk": "УКР", "en": "ENG"}
 
 
 def set_app(app: App) -> None:
@@ -58,8 +45,8 @@ def layout(title: str, active: str = "") -> None:
                 ui.icon("travel_explore", size="20px")
             ui.label("Creator Finder").classes("cf-brand gt-xs")
         with ui.row().classes("cf-nav gap-1 no-wrap"):
-            for key, text, href in _NAV:
-                ui.link(text, href).classes("active" if key == active else "")
+            for key, href in _NAV:
+                ui.link(t(f"nav.{key}"), href).classes("active" if key == active else "")
         ui.space()
 
         @ui.refreshable
@@ -68,12 +55,32 @@ def layout(title: str, active: str = "") -> None:
             if job:
                 with ui.link(target=f"/search/{job.search_id}").classes("cf-running flex items-center gap-2"):
                     ui.spinner(size="14px", color="primary")
-                    ui.label(f"Пошук #{job.search_id}")
+                    ui.label(t("nav.running", id=job.search_id))
 
         running_link()
         ui.timer(2.0, running_link.refresh)
         if app.config.fake:
-            pill("demo", "Демо-дані")
+            pill("demo", t("demo.pill"))
+        _language_switch()
+
+
+def use_page_language() -> None:
+    """The html lang attribute and Quasar's own texts, for pages opened from now on."""
+    web.config.language = "uk" if language() == "uk" else "en-US"
+
+
+def _language_switch() -> None:
+    def switch(code: str) -> None:
+        save_language(get_app().config.settings_path, code)
+        use_page_language()
+        ui.navigate.reload()
+
+    with ui.row().classes("cf-lang gap-0 no-wrap").props(f'role="group" aria-label="{t("language")}"'):
+        for code, name in LANGUAGES.items():
+            current = code == language()
+            button = ui.button(_SHORT[code], on_click=lambda code=code: switch(code), color=None)
+            button.props(f'flat dense aria-label="{name}" aria-pressed="{str(current).lower()}"')
+            button.classes("active" if current else "")
 
 
 @contextmanager
@@ -99,7 +106,7 @@ def page_title(title: str, subtitle: str | None = None) -> None:
 
 
 def pill(status: str, text: str | None = None) -> ui.label:
-    return ui.label(text or STATUS.get(status, status)).classes(f"cf-pill {status}")
+    return ui.label(text or t(f"status.{status}")).classes(f"cf-pill {status}")
 
 
 def notice(kind: str, text: str, icon: str | None = None) -> None:

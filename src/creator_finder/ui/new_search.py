@@ -6,77 +6,69 @@ from typing import Any
 
 from nicegui import run, ui
 
-from ..errors import SourceError
+from ..errors import explain, stored
+from ..i18n import count, number, t
 from ..models import Filters
-from ..regions import BY_CODE, COUNTRIES, REGIONS, Country, countries_in
+from ..regions import BY_CODE, COUNTRIES, REGIONS, Country, countries_in, region_name
 from ..searches.tags import normalize_tag
+from ..titles import title_for
 from .common import get_app, layout, page_title, panel
 
 
 def _source_error(e: Exception) -> None:
-    hint = e.hint if isinstance(e, SourceError) else f"{type(e).__name__}: {e}"
-    ui.notify(hint, type="negative", multi_line=True, timeout=10000)
+    ui.notify(explain(e), type="negative", multi_line=True, timeout=10000)
 
 
 @ui.page("/")
 def new_search_page() -> None:
     app = get_app()
-    layout("Пошук", active="search")
-    page_title("Знайти креаторів", "Теги, місця або все разом. Збір іде у фоні, прогрес зберігається.")
+    layout(t("nav.search"), active="search")
+    page_title(t("search.title"), t("search.subtitle"))
 
     with panel(
-        "Хештеги",
+        t("tags.title"),
         step=1,
-        hint="Теги минулого пошуку вже тут; прибери зайві ×. Необовʼязково, якщо вибрано місця.",
+        hint=t("tags.hint"),
     ):
         read_tags = _tags_block(app)
     with panel(
-        "Де шукати",
+        t("places.title"),
         step=2,
-        hint=(
-            "Лишаються лише креатори звідси: за країною акаунта в Instagram, а якщо її не вказано, "
-            "за профілем, біо й геотегами. З хештегами місця лише звужують."
-        ),
+        hint=t("places.hint"),
     ):
         read_geo = _geo_block()
-    volume_hint = (
-        "Профілі беруться, доки не набереться стільки креаторів у межах підписників. "
-        "Хто поза межами, далі не перевіряється."
-    )
-    with panel("Кого і скільки", step=3, hint=volume_hint):
+    with panel(t("volume.title"), step=3, hint=t("volume.hint")):
         with ui.row().classes("w-full items-center gap-4"):
             min_followers = (
-                ui.number("Підписників від", value=None, min=0, format="%d")
-                .props('placeholder="напр. 1000" clearable')
+                ui.number(t("volume.min"), value=None, min=0, format="%d")
+                .props(f'placeholder="{t("volume.min_ph")}" clearable')
                 .classes("cf-field-s")
             )
             max_followers = (
-                ui.number("Підписників до", value=None, min=0, format="%d")
-                .props('placeholder="без межі" clearable')
+                ui.number(t("volume.max"), value=None, min=0, format="%d")
+                .props(f'placeholder="{t("volume.max_ph")}" clearable')
                 .classes("cf-field-s")
             )
-            profile_limit = ui.number(
-                "Скільки креаторів знайти", value=50, min=1, max=1000, format="%d"
-            ).classes("cf-field-m")
-            amount = ui.number("Постів на запит", value=200, min=9, max=1000, format="%d").classes(
+            profile_limit = ui.number(t("volume.limit"), value=50, min=1, max=1000, format="%d").classes(
+                "cf-field-m"
+            )
+            amount = ui.number(t("volume.amount"), value=200, min=9, max=1000, format="%d").classes(
                 "cf-field-s"
             )
-        fetch_recent = ui.switch("Добирати останні 12 reels, якщо знайдено менше 3", value=False).tooltip(
-            "Метрики рахуються з reels; з добраними точніше. Ще один запит на креатора."
-        )
+        fetch_recent = ui.switch(t("volume.recent"), value=False).tooltip(t("volume.recent_tip"))
 
     def read() -> tuple[dict, str, Filters, int]:
-        tags, tags_title, tag_count = read_tags()
+        tags, tag_count = read_tags()
         # "#tag" search: 8 posts on the first page, 20 on each next one (checked: 30+ pages deep).
         tag_requests = tag_count * (1 + -(-max(int(amount.value or 200) - 8, 0) // 20))
-        geo, geo_title, geo_requests = read_geo()
+        geo, geo_requests = read_geo()
         if not tags and not geo:
-            raise ValueError("Додай теги або вибери, де шукати.")
+            raise ValueError(t("search.nothing"))
         params = {**tags, **geo}
-        title = " · ".join(x for x in (tags_title, geo_title) if x)
+        title = title_for("combo", params)
         low, high = _followers(min_followers.value), _followers(max_followers.value)
         if low is not None and high is not None and low > high:
-            raise ValueError("«Підписників від» більше, ніж «до».")
+            raise ValueError(t("search.bad_range"))
         filters = Filters(
             min_followers=low,
             max_followers=high,
@@ -96,13 +88,12 @@ def new_search_page() -> None:
             return
         span = ""
         if filters.min_followers is not None or filters.max_followers is not None:
-            low = f"{filters.min_followers:,}".replace(",", " ") if filters.min_followers is not None else "0"
-            high = (
-                f"{filters.max_followers:,}".replace(",", " ") if filters.max_followers is not None else "∞"
-            )
-            span = f" · {low}–{high} підписників"
+            low = number(filters.min_followers or 0)
+            high = count(filters.max_followers, "followers") if filters.max_followers is not None else "∞"
+            span = f" · {low}–{high}"
+        creators = count(int(profile_limit.value or 50), "creators")
         summary.text = (
-            f"{title} · ≈ {requests} запитів на збір · {int(profile_limit.value or 50)} креаторів{span}"
+            t("search.summary", title=title, requests=count(requests, "requests"), creators=creators) + span
         )
         summary.classes(add="font-medium", remove="cf-hint")
 
@@ -118,20 +109,20 @@ def new_search_page() -> None:
             "fetch_recent": bool(fetch_recent.value),
         }
         if app.running():
-            ui.notify("Інший пошук ще триває. Дочекайся або зупини його.", type="warning")
+            ui.notify(t("search.busy"), type="warning")
             return
         search_id = app.store.create_search("combo", title, params, filters)
         try:
             app.start(search_id)
         except Exception as e:
-            app.store.set_status(search_id, "error", getattr(e, "hint", str(e)))
+            app.store.set_status(search_id, "error", stored(e))
             _source_error(e)
             return
         ui.navigate.to(f"/search/{search_id}")
 
     with ui.element("div").classes("cf-actionbar"), ui.element("div").classes("cf-actionbar-inner"):
         summary = ui.label().classes("cf-hint grow min-w-0 truncate")
-        ui.button("Почати пошук", icon="play_arrow", on_click=start).classes("cf-btn-main")
+        ui.button(t("search.start"), icon="play_arrow", on_click=start).classes("cf-btn-main")
 
     ui.timer(0.8, update_summary)
 
@@ -145,29 +136,29 @@ def _used_tags(app: Any) -> tuple[list[str], list[str]]:
     seen: list[str] = []
     last: list[str] = []
     for s in app.store.list_searches():
-        tags = [normalize_tag(t) for t in s.params.get("tags") or []]
+        tags = [normalize_tag(tag) for tag in s.params.get("tags") or []]
         if tags and not last:
-            last = list(dict.fromkeys(t for t in tags if t))
+            last = list(dict.fromkeys(tag for tag in tags if tag))
         seen += tags
-    rest = [t for t in dict.fromkeys(seen) if t and t not in last]
+    rest = [tag for tag in dict.fromkeys(seen) if tag and tag not in last]
     return last, rest[:12]
 
 
 def _tags_block(app: Any):
     last, earlier = _used_tags(app)
     chips = (
-        ui.input_chips("Хештеги", value=last, new_value_mode="add-unique")
-        .props('placeholder="fitness, healthyfood" hint="Введи тег і натисни Enter; можна без #"')
+        ui.input_chips(t("tags.title"), value=last, new_value_mode="add-unique")
+        .props(f'placeholder="fitness, healthyfood" hint="{t("tags.enter")}"')
         .classes("w-full")
     )
     with ui.row().classes("w-full items-center gap-2"):
         ui.space()
-        ui.button("Схожі теги", icon="lightbulb", on_click=lambda: suggest()).props("flat").tooltip(
-            "Один запит до Instagram"
+        ui.button(t("tags.suggest"), icon="lightbulb", on_click=lambda: suggest()).props("flat").tooltip(
+            t("tags.suggest_tip")
         )
     if earlier:
         with ui.row().classes("w-full items-center gap-2"):
-            ui.label("Раніше шукали:").classes("cf-hint mr-1")
+            ui.label(t("tags.earlier")).classes("cf-hint mr-1")
             for name in earlier:
 
                 def add_earlier(name: str = name) -> None:
@@ -180,9 +171,9 @@ def _tags_block(app: Any):
     suggestions = ui.row().classes("gap-2")
 
     async def suggest() -> None:
-        current = [normalize_tag(t) for t in chips.value or []]
+        current = [normalize_tag(tag) for tag in chips.value or []]
         if not current:
-            ui.notify("Спершу введи хоча б один тег.")
+            ui.notify(t("tags.first"))
             return
         try:
             found = await run.io_bound(app.source().suggest_hashtags, current[-1])
@@ -200,19 +191,19 @@ def _tags_block(app: Any):
 
                 ui.chip(f"#{name}", icon="add", on_click=add).props("clickable outline")
 
-    def read() -> tuple[dict, str, int]:
-        names = [t for t in dict.fromkeys(normalize_tag(t) for t in chips.value or []) if t]
+    def read() -> tuple[dict, int]:
+        names = [tag for tag in dict.fromkeys(normalize_tag(tag) for tag in chips.value or []) if tag]
         if not names:
-            return {}, "", 0
+            return {}, 0
         # Top only: the tag's recent and reels feeds come back empty for this kind of account,
         # and Top falls back to the "#tag" search, which has reels and posts.
-        return {"tags": names, "tag_tabs": ["top"]}, " ".join(f"#{n}" for n in names), len(names)
+        return {"tags": names, "tag_tabs": ["top"]}, len(names)
 
     return read
 
 
 def _country_option(c: Country) -> str:
-    return f"{c.flag} {c.label} · {REGIONS[c.region]}"
+    return f"{c.flag} {c.label} · {region_name(c.region)}"
 
 
 def _geo_block():
@@ -221,22 +212,22 @@ def _geo_block():
     with ui.row().classes("w-full items-start gap-4"):
         add_region = (
             ui.select(
-                {key: f"{name} · {len(countries_in(key))}" for key, name in REGIONS.items()},
-                label="Додати цілий регіон",
+                {key: f"{region_name(key)} · {len(countries_in(key))}" for key in REGIONS},
+                label=t("places.region"),
                 value=None,
             )
-            .props('placeholder="Вибери регіон"')
+            .props(f'placeholder="{t("places.region_ph")}"')
             .classes("cf-field-m")
         )
         countries = (
-            ui.select(options, multiple=True, label="Країни", with_input=True, value=[])
-            .props('placeholder="Почни вводити назву країни"')
+            ui.select(options, multiple=True, label=t("places.countries"), with_input=True, value=[])
+            .props(f'placeholder="{t("places.countries_ph")}"')
             .classes("grow min-w-[260px]")
         )
     chosen = ui.row().classes("cf-chosen w-full gap-2")
     cities = (
-        ui.input_chips("Міста (необовʼязково)", value=[], new_value_mode="add-unique")
-        .props('placeholder="Puebla, MX" hint="Місто, код країни і Enter. Шукається разом з країнами"')
+        ui.input_chips(t("places.cities"), value=[], new_value_mode="add-unique")
+        .props(f'placeholder="Puebla, MX" hint="{t("places.cities_hint")}"')
         .classes("w-full")
     )
 
@@ -254,18 +245,19 @@ def _geo_block():
     def show_chosen() -> None:
         selected = countries.value or []
         if selected:
-            countries.props(f'display-value="{_count(len(selected))}" placeholder=""')
+            countries.props(f'display-value="{count(len(selected), "countries")}" placeholder=""')
         else:
-            countries.props('display-value="" placeholder="Почни вводити назву країни"')
+            countries.props(f'display-value="" placeholder="{t("places.countries_ph")}"')
         chosen.clear()
         with chosen:
-            for region, name in REGIONS.items():
+            for region in REGIONS:
+                name = region_name(region)
                 picked = [BY_CODE[c] for c in selected if BY_CODE[c].region == region]
                 if not picked:
                     continue
                 total = len(countries_in(region))
                 if len(picked) == total:
-                    text = f"{name}: усі {total}"
+                    text = t("places.all", region=name, n=total)
                 else:
                     shown = ", ".join(f"{c.flag} {c.label}" for c in picked[:3])
                     text = f"{name}: {shown}" + (f" +{len(picked) - 3}" if len(picked) > 3 else "")
@@ -275,7 +267,7 @@ def _geo_block():
     countries.on_value_change(lambda _: show_chosen())
     show_chosen()
 
-    def read() -> tuple[dict, str, int]:
+    def read() -> tuple[dict, int]:
         codes = [c for c in countries.value or [] if c in BY_CODE]
         selected = [BY_CODE[c] for c in codes]
         targets, bad = [], []
@@ -286,42 +278,15 @@ def _geo_block():
             else:
                 targets.append({"country": parsed[0].code, "city": parsed[1]})
         if bad:
-            raise ValueError(
-                f"Не зрозумів країну для: {', '.join(bad)}. Пиши «Місто, код країни», напр. «Puebla, MX»."
-            )
+            raise ValueError(t("places.bad_city", cities=", ".join(bad)))
         if not codes and not targets:
-            return {}, "", 0
+            return {}, 0
         tabs = ["top", "recent"]  # read only without hashtags: all of a place's posts
         params = {"countries": codes, "targets": targets, "geo_tabs": tabs}
         requests = (len(codes) + len(targets)) * (1 + len(tabs))
-        return params, _geo_title(codes, targets), requests
+        return params, requests
 
     return read
-
-
-def _count(n: int) -> str:
-    word = (
-        "країна"
-        if n % 10 == 1 and n % 100 != 11
-        else "країни"
-        if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14
-        else "країн"
-    )
-    return f"{n} {word}"
-
-
-def _geo_title(codes: list[str], targets: list[dict]) -> str:
-    """Whole regions by name, then single countries and cities, at most four parts."""
-    chosen = set(codes)
-    parts = []
-    for region, name in REGIONS.items():
-        members = {c.code for c in countries_in(region)}
-        if members <= chosen:
-            parts.append(name)
-            chosen -= members
-    parts += [f"{BY_CODE[c].flag} {BY_CODE[c].label}" for c in codes if c in chosen]
-    parts += [f"{BY_CODE[t['country']].flag} {t['city']}" for t in targets]
-    return ", ".join(parts[:4]) + (f" +{len(parts) - 4}" if len(parts) > 4 else "")
 
 
 def city_chip(country: Country, city: str) -> str:

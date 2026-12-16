@@ -77,7 +77,7 @@ def test_local_score_full() -> None:
     score = local_score(profile, [_post(1, 1, None, 1, "p1"), _post(1, 1, None, 2, "p2")], AREA)
 
     assert score.score == 4
-    assert score.reasons == ["2 постів у вибраних місцях", "місто профілю: Mexico City", "у біо: CDMX"]
+    assert score.reasons == ["2 пости у вибраних місцях", "місто профілю: Mexico City", "у біо: CDMX"]
 
 
 def test_local_score_country_only() -> None:

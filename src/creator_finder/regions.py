@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .i18n import pick
+
 
 @dataclass(frozen=True)
 class City:
@@ -21,7 +23,7 @@ class City:
 @dataclass(frozen=True)
 class Country:
     code: str  # ISO 3166-1 alpha-2
-    label: str  # Ukrainian, for the interface
+    label_uk: str  # also the label kept in the database, see `stored_label`
     names: tuple[str, ...]  # English first, then local spellings
     region: str
     cities: tuple[City, ...]
@@ -34,24 +36,35 @@ class Country:
     def name(self) -> str:
         return self.names[0]
 
+    @property
+    def label(self) -> str:
+        """The name in the interface language."""
+        return pick(self.label_uk, self.name)
+
+    @property
+    def stored_label(self) -> str:
+        """What "found in" keeps for the country, the same in every language."""
+        return f"{self.flag} {self.label_uk}"
+
     def match_names(self) -> list[str]:
         """Names that place a profile, bio or geotag in this country: its names, its states or
         provinces (geotags read "Austin, Texas", not "United States") and its flag."""
         return [*self.names, *SUBDIVISIONS.get(self.code, ()), self.flag]
 
 
-REGIONS: dict[str, str] = {
-    "north_america": "Північна Америка",
-    "latam": "Латинська Америка",
-    "caribbean": "Кариби",
-    "europe": "Європа",
-    "mena": "Близький Схід і Північна Африка",
-    "africa": "Африка на південь від Сахари",
-    "central_asia": "Центральна Азія",
-    "south_asia": "Південна Азія",
-    "east_asia": "Східна Азія",
-    "southeast_asia": "Південно-Східна Азія",
-    "oceania": "Океанія",
+# key: (Ukrainian, English)
+REGIONS: dict[str, tuple[str, str]] = {
+    "north_america": ("Північна Америка", "North America"),
+    "latam": ("Латинська Америка", "Latin America"),
+    "caribbean": ("Кариби", "Caribbean"),
+    "europe": ("Європа", "Europe"),
+    "mena": ("Близький Схід і Північна Африка", "Middle East and North Africa"),
+    "africa": ("Африка на південь від Сахари", "Sub-Saharan Africa"),
+    "central_asia": ("Центральна Азія", "Central Asia"),
+    "south_asia": ("Південна Азія", "South Asia"),
+    "east_asia": ("Східна Азія", "East Asia"),
+    "southeast_asia": ("Південно-Східна Азія", "Southeast Asia"),
+    "oceania": ("Океанія", "Oceania"),
 }
 
 
@@ -288,8 +301,21 @@ COUNTRIES = COUNTRIES + tuple(Country(code, label, names, region, ()) for code, 
 BY_CODE: dict[str, Country] = {c.code: c for c in COUNTRIES}
 
 
+def region_name(region: str) -> str:
+    return pick(*REGIONS[region])
+
+
+_BY_STORED_LABEL = {c.stored_label: c for c in COUNTRIES}
+
+
+def shown_match(matched: str) -> str:
+    """A stored "found in" value for the reader: country names in the interface language."""
+    country = _BY_STORED_LABEL.get(matched)
+    return f"{country.flag} {country.label}" if country else matched
+
+
 def countries_in(region: str) -> list[Country]:
-    """Countries of a region, alphabetically by their Ukrainian name."""
+    """Countries of a region, alphabetically by their name in the interface language."""
     return sorted((c for c in COUNTRIES if c.region == region), key=lambda c: c.label)
 
 

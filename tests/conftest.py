@@ -1,11 +1,20 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
+from creator_finder import i18n
 from creator_finder.config import Config
 from creator_finder.store import Store
+
+
+@pytest.fixture(autouse=True)
+def _default_language() -> Iterator[None]:
+    i18n.set_language(i18n.DEFAULT)
+    yield
+    i18n.set_language(i18n.DEFAULT)
 
 
 @pytest.fixture

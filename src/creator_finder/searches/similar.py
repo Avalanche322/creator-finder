@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..i18n import t
 from ..models import Hit
 from ..source import CreatorSource
 from . import Step
@@ -27,5 +28,7 @@ def steps(params: dict[str, Any]) -> list[Step]:
                 if a.pk not in seed_pks
             ]
 
-        result.append(Step(key=f"similar:{seed['pk']}", label=f"схожі на @{seed['username']}", run=run))
+        result.append(
+            Step(key=f"similar:{seed['pk']}", label=t("step.similar", name=seed["username"]), run=run)
+        )
     return result

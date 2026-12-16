@@ -6,6 +6,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from .i18n import count, t
 from .models import Post, Profile
 
 
@@ -56,8 +57,8 @@ def local_score(profile: Profile, posts_here: list[Post], area: GeoArea) -> Loca
     if profile.account_country:
         # Exact: "India" must not match "Indiana", a country name is a whole value here.
         if normalize(profile.account_country) not in {normalize(n) for n in area.country_names}:
-            return LocalScore(score=0, reasons=[f"акаунт з: {profile.account_country}"])
-        reasons = [f"акаунт з: {profile.account_country}"]
+            return LocalScore(score=0, reasons=[t("local.based", place=profile.account_country)])
+        reasons = [t("local.based", place=profile.account_country)]
         city = area.city_names and (
             mentions_any(profile.city_name, area.city_names)
             or mentions_any(profile.biography, area.city_names)
@@ -67,28 +68,28 @@ def local_score(profile: Profile, posts_here: list[Post], area: GeoArea) -> Loca
             )
         )
         if city:
-            reasons.append(f"місто: {city}")
+            reasons.append(t("local.city", place=city))
         return LocalScore(score=4 if city else 3, reasons=reasons)
 
     score, reasons = 0, []
     if len(posts_here) >= 2:
         score += 1
-        reasons.append(f"{len(posts_here)} постів у вибраних місцях")
+        reasons.append(t("local.posts", posts=count(len(posts_here), "posts")))
     elif posts_here:
-        reasons.append("1 пост у вибраних місцях")
+        reasons.append(t("local.posts", posts=count(1, "posts")))
 
     if city := mentions_any(profile.city_name, area.city_names):
         score += 2
-        reasons.append(f"місто профілю: {city}")
+        reasons.append(t("local.profile_city", place=city))
     elif country := mentions_any(profile.city_name, area.country_names):
         score += 1 if area.city_names else 2
-        reasons.append(f"країна профілю: {country}")
+        reasons.append(t("local.profile_country", place=country))
 
     if found := mentions_any(profile.biography, area.city_names) or mentions_any(
         profile.biography, area.country_names
     ):
         score += 1
-        reasons.append(f"у біо: {found}")
+        reasons.append(t("local.bio", place=found))
     if reasons and profile.about_checked:
-        reasons.append("країну акаунта не вказано")
+        reasons.append(t("local.hidden"))
     return LocalScore(score=score, reasons=reasons)

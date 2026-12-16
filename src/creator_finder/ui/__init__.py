@@ -5,6 +5,7 @@ from __future__ import annotations
 from nicegui import ui
 
 from ..app import App
+from ..i18n import language
 from . import common
 
 
@@ -21,5 +22,5 @@ def run(port: int = 8080, app: App | None = None) -> None:
         reload=False,
         show=False,
         favicon="🔎",
-        language="uk",
+        language="uk" if language() == "uk" else "en-US",
     )

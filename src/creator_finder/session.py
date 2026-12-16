@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from .config import Config, ensure_home
 from .errors import NotLoggedIn
+from .i18n import t
 
 if TYPE_CHECKING:
     from instagrapi import Client
@@ -116,16 +117,16 @@ def login_interactive(config: Config) -> str:
     from instagrapi.exceptions import TwoFactorRequired
 
     _adopt_legacy_session(config)
-    username = input("Логін Instagram (бажано окремий акаунт): ").strip().lstrip("@").lower()
+    username = input(t("cli.username")).strip().lstrip("@").lower()
     path = _session_file(config, username)
-    password = getpass("Пароль (не зберігається): ")
+    password = getpass(t("cli.password"))
     client = _new_client(config)
     if path.exists():
         client.load_settings(path)
     try:
         client.login(username, password)
     except TwoFactorRequired:
-        code = input("Код двофакторної автентифікації: ").strip()
+        code = input(t("cli.code")).strip()
         client.login(username, password, verification_code=code)
     save_session(config, client, username)
     set_enabled(config, username, True)
