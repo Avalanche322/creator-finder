@@ -17,16 +17,18 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def mentions_any(text: str, names: list[str]) -> str | None:
+def mentions_any(text: str, names: list[str], *, whole: bool = False) -> str | None:
     """The first name found at the start of a word in the text (any case, any accents), or None.
 
     Only the start is anchored, so "Kyiv" also finds "Kyivska" and "нутриціолог" finds
     "нутриціологиня". Declined forms with a changed stem ("Києві") need their own entry.
+    With `whole` the word must end too: for countries, "Niger" is not "Nigeria", "Mali" not "Malibu".
     """
     haystack = normalize(text)
+    end = r"(?!\w)" if whole else ""
     for name in names:
         needle = normalize(name)
-        if needle and re.search(rf"(?<!\w){re.escape(needle)}", haystack):
+        if needle and re.search(rf"(?<!\w){re.escape(needle)}{end}", haystack):
             return name
     return None
 
@@ -35,6 +37,7 @@ def mentions_any(text: str, names: list[str]) -> str | None:
 class GeoArea:
     city_names: list[str]  # every spelling of every chosen city
     country_names: list[str]  # names and flags of their countries
+    codes: frozenset[str] = frozenset()  # of those countries
 
 
 @dataclass(frozen=True)
@@ -90,12 +93,12 @@ def local_score(
     if city := mentions_any(profile.city_name, area.city_names):
         score += 2
         reasons.append(t("local.profile_city", place=city))
-    elif country := mentions_any(profile.city_name, area.country_names):
+    elif country := mentions_any(profile.city_name, area.country_names, whole=True):
         score += 1 if area.city_names else 2
         reasons.append(t("local.profile_country", place=country))
 
     if found := mentions_any(profile.biography, area.city_names) or mentions_any(
-        profile.biography, area.country_names
+        profile.biography, area.country_names, whole=True
     ):
         score += 1
         reasons.append(t("local.bio", place=found))

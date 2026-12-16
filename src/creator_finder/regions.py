@@ -243,8 +243,13 @@ _MORE: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ("NE", "Нігер", ("Niger",), "africa"),
     ("TD", "Чад", ("Chad", "Tchad"), "africa"),
     ("CF", "Центральноафриканська Республіка", ("Central African Republic",), "africa"),
-    ("CG", "Республіка Конго", ("Republic of the Congo", "Congo-Brazzaville"), "africa"),
-    ("CD", "ДР Конго", ("DR Congo", "Democratic Republic of the Congo", "Congo-Kinshasa"), "africa"),
+    ("CG", "Республіка Конго", ("Republic of the Congo", "Republic of Congo", "Congo-Brazzaville"), "africa"),
+    (
+        "CD",
+        "ДР Конго",
+        ("DR Congo", "Democratic Republic of the Congo", "Democratic Republic of Congo", "Congo-Kinshasa"),
+        "africa",
+    ),
     ("GA", "Габон", ("Gabon",), "africa"),
     ("GQ", "Екваторіальна Гвінея", ("Equatorial Guinea",), "africa"),
     ("BJ", "Бенін", ("Benin", "Bénin"), "africa"),
@@ -262,6 +267,10 @@ _MORE: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ("BI", "Бурунді", ("Burundi",), "africa"),
     ("KM", "Коморські Острови", ("Comoros",), "africa"),
     ("ST", "Сан-Томе і Принсіпі", ("São Tomé and Príncipe", "Sao Tome"), "africa"),
+    ("RE", "Реюньйон", ("Réunion", "La Réunion", "Reunion Island"), "africa"),
+    ("YT", "Майотта", ("Mayotte",), "africa"),
+    ("EH", "Західна Сахара", ("Western Sahara",), "africa"),
+    ("SH", "Острів Святої Єлени", ("Saint Helena", "St. Helena"), "africa"),
     ("UZ", "Узбекистан", ("Uzbekistan", "Oʻzbekiston", "Узбекистан"), "central_asia"),
     ("KG", "Киргизстан", ("Kyrgyzstan", "Кыргызстан"), "central_asia"),
     ("TJ", "Таджикистан", ("Tajikistan", "Тоҷикистон"), "central_asia"),
@@ -302,7 +311,17 @@ BY_CODE: dict[str, Country] = {c.code: c for c in COUNTRIES}
 
 
 def region_name(region: str) -> str:
-    return pick(*REGIONS[region])
+    return pick(*(REGIONS.get(region) or GROUPS[region][0]))
+
+
+# Offered next to the regions, for a choice that crosses them: name and country codes. A country
+# still belongs to one region.
+GROUPS: dict[str, tuple[tuple[str, str], tuple[str, ...]]] = {
+    "whole_africa": (
+        ("Уся Африка", "All of Africa"),
+        ("DZ", "EG", "LY", "MA", "TN", *(c.code for c in COUNTRIES if c.region == "africa")),
+    ),
+}
 
 
 _BY_STORED_LABEL = {c.stored_label: c for c in COUNTRIES}
@@ -315,8 +334,9 @@ def shown_match(matched: str) -> str:
 
 
 def countries_in(region: str) -> list[Country]:
-    """Countries of a region, alphabetically by their name in the interface language."""
-    return sorted((c for c in COUNTRIES if c.region == region), key=lambda c: c.label)
+    """Countries of a region or a group, alphabetically by their name in the interface language."""
+    codes = GROUPS[region][1] if region in GROUPS else ()
+    return sorted((c for c in COUNTRIES if c.region == region or c.code in codes), key=lambda c: c.label)
 
 
 def city_names(country: Country, city: str) -> list[str]:
@@ -372,7 +392,8 @@ CAPITALS: dict[str, tuple[float, float]] = {
     "LR": (6.30, -10.80), "SL": (8.48, -13.23), "GN": (9.64, -13.58), "GW": (11.86, -15.60),
     "GM": (13.45, -16.58), "CV": (14.93, -23.51), "MR": (18.08, -15.98), "MW": (-13.96, 33.79),
     "LS": (-29.31, 27.48), "SZ": (-26.31, 31.14), "BI": (-3.38, 29.36), "KM": (-11.70, 43.26),
-    "ST": (0.34, 6.73),
+    "ST": (0.34, 6.73), "RE": (-20.88, 55.45), "YT": (-12.78, 45.23), "EH": (27.15, -13.20),
+    "SH": (-15.92, -5.72),
     "KZ": (51.17, 71.45), "UZ": (41.30, 69.24), "KG": (42.87, 74.59), "TJ": (38.56, 68.79),
     "TM": (37.96, 58.33),
     "IN": (28.61, 77.21), "PK": (33.68, 73.05), "BD": (23.81, 90.41), "LK": (6.93, 79.86),

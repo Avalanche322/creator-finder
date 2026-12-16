@@ -9,7 +9,7 @@ from nicegui import run, ui
 from ..errors import explain, stored
 from ..i18n import count, number, t
 from ..models import Filters
-from ..regions import BY_CODE, COUNTRIES, REGIONS, Country, countries_in, region_name
+from ..regions import BY_CODE, COUNTRIES, GROUPS, REGIONS, Country, countries_in, region_name
 from ..searches.tags import normalize_tag
 from ..titles import title_for
 from .common import get_app, layout, page_title, panel
@@ -212,7 +212,7 @@ def _geo_block():
     with ui.row().classes("w-full items-start gap-4"):
         add_region = (
             ui.select(
-                {key: f"{region_name(key)} · {len(countries_in(key))}" for key in REGIONS},
+                {key: f"{region_name(key)} · {len(countries_in(key))}" for key in [*REGIONS, *GROUPS]},
                 label=t("places.region"),
                 value=None,
             )

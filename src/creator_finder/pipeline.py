@@ -580,9 +580,16 @@ FOUND_VIA = {"tags": "tag", "geo": "geo", "keywords": "keyword", "similar": "sim
 
 
 def _in_area(posts: list[Post], area: GeoArea) -> list[Post]:
-    """Posts geotagged in a chosen country or city (hashtag posts often carry a place)."""
-    names = [*area.city_names, *area.country_names]
-    return [p for p in posts if p.place_name and mentions_any(p.place_name, names)]
+    """Posts geotagged in a chosen country or city (hashtag posts often carry a place). A name that
+    other countries have too ("London, Ontario") is left for the account's own country to settle."""
+
+    def inside(place: str) -> bool:
+        if mentions_any(place, area.city_names):
+            return True
+        countries = clues.geotag_countries(place)
+        return bool(countries) and countries <= area.codes
+
+    return [p for p in posts if p.place_name and inside(p.place_name)]
 
 
 def trusts_geotags(search: SearchRecord) -> bool:

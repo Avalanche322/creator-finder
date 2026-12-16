@@ -52,7 +52,7 @@ def area(params: dict[str, Any]) -> GeoArea:
         cities += [n for n in city_names(country, city) if n not in cities]
     for country in chosen:
         countries += [n for n in country.match_names() if n not in countries]
-    return GeoArea(city_names=cities, country_names=countries)
+    return GeoArea(city_names=cities, country_names=countries, codes=frozenset(codes(params)))
 
 
 def best_country_place(places: list[Place], country: Country) -> Place | None:
