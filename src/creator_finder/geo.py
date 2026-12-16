@@ -1,0 +1,94 @@
+"""Name matching and the 'is this creator local' score for country and city searches."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+
+from .models import Post, Profile
+
+
+def normalize(text: str) -> str:
+    """Lowercase, no accents ("Bogotá" = "Bogota"), one space, one kind of apostrophe."""
+    text = unicodedata.normalize("NFKD", text.casefold().replace("’", "'").replace("ʼ", "'"))
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def mentions_any(text: str, names: list[str]) -> str | None:
+    """The first name found at the start of a word in the text (any case, any accents), or None.
+
+    Only the start is anchored, so "Kyiv" also finds "Kyivska" and "нутриціолог" finds
+    "нутриціологиня". Declined forms with a changed stem ("Києві") need their own entry.
+    """
+    haystack = normalize(text)
+    for name in names:
+        needle = normalize(name)
+        if needle and re.search(rf"(?<!\w){re.escape(needle)}", haystack):
+            return name
+    return None
+
+
+@dataclass(frozen=True)
+class GeoArea:
+    city_names: list[str]  # every spelling of every chosen city
+    country_names: list[str]  # names and flags of their countries
+
+
+@dataclass(frozen=True)
+class LocalScore:
+    score: int  # 0..4
+    reasons: list[str]
+
+    @property
+    def reason(self) -> str:
+        return "; ".join(self.reasons)
+
+
+def local_score(profile: Profile, posts_here: list[Post], area: GeoArea) -> LocalScore:
+    """0..4. Instagram's own "account based in" decides when the author shares it: 3 for a chosen
+    country (+1 when a chosen city shows in the profile, bio or 2+ posts), 0 for any other
+    country, whatever the bio says. Without it, the older signals: 2+ posts at the chosen places
+    (1), the profile's city (2, or 1 for the country; 2 when no cities were chosen), the city or
+    country in the bio (1). A single post at a city is often a visit.
+    """
+    if profile.account_country:
+        # Exact: "India" must not match "Indiana", a country name is a whole value here.
+        if normalize(profile.account_country) not in {normalize(n) for n in area.country_names}:
+            return LocalScore(score=0, reasons=[f"акаунт з: {profile.account_country}"])
+        reasons = [f"акаунт з: {profile.account_country}"]
+        city = area.city_names and (
+            mentions_any(profile.city_name, area.city_names)
+            or mentions_any(profile.biography, area.city_names)
+            or (
+                len(posts_here) >= 2
+                and mentions_any(" ".join(p.place_name or "" for p in posts_here), area.city_names)
+            )
+        )
+        if city:
+            reasons.append(f"місто: {city}")
+        return LocalScore(score=4 if city else 3, reasons=reasons)
+
+    score, reasons = 0, []
+    if len(posts_here) >= 2:
+        score += 1
+        reasons.append(f"{len(posts_here)} постів у вибраних місцях")
+    elif posts_here:
+        reasons.append("1 пост у вибраних місцях")
+
+    if city := mentions_any(profile.city_name, area.city_names):
+        score += 2
+        reasons.append(f"місто профілю: {city}")
+    elif country := mentions_any(profile.city_name, area.country_names):
+        score += 1 if area.city_names else 2
+        reasons.append(f"країна профілю: {country}")
+
+    if found := mentions_any(profile.biography, area.city_names) or mentions_any(
+        profile.biography, area.country_names
+    ):
+        score += 1
+        reasons.append(f"у біо: {found}")
+    if reasons and profile.about_checked:
+        reasons.append("країну акаунта не вказано")
+    return LocalScore(score=score, reasons=reasons)

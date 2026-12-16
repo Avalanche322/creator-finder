@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.fake-home/
+# Session, database and exports live in ~/.config/creator-finder, but never commit them if moved here
+session.json
+sessions/
+accounts.json
+*.db
+*.db-wal
+*.db-shm
+*.csv
+.env
+.nicegui/
